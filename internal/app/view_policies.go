@@ -1,5 +1,5 @@
 // @scope.file app.view_policies
-// @hash sha256:bc035c30ff149ed4
+// @hash sha256:abc3328737fe9edd
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
 // @ref default config.store sha256:b49642aa028d360a
@@ -138,6 +138,9 @@ func (a *App) loadPolicyTargetAsync(target kopia.SourceInfo) {
 	a.policyLoadedTarget = targetStr
 
 	if a.manager == nil || repoID == "" {
+		if a.policyDraft.hookMode == "" {
+			a.policyDraft = draftFromPolicy(nil, nil)
+		}
 		a.policyCleanDraft = a.policyDraft
 		return
 	}

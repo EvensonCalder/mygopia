@@ -1513,3 +1513,189 @@ func TestUpfrontSlowOperationEstimatorSuppressesFastToolbarFlash(t *testing.T) {
 	a.diffLoading = false
 	a.diffCalcSlow = false
 }
+
+func TestAllSubtabsModalsAndInteractiveFlows(t *testing.T) {
+	cfg := config.DefaultSettings()
+	cfg.Language = config.LangZhHans
+	cfg.Theme = config.ThemeDark
+	a := newRichTestApp(t, cfg, []string{"zh-Hans"})
+	a.desktopRunning = true
+	tt := ui.NewTester(a.View, 1240, 800)
+	tt.SetDark(true)
+	tt.Frame()
+
+	// 1. Add Source modal on Backups view
+	if err := tt.Click("添加备份目录"); err != nil {
+		t.Fatalf("open Add Source modal: %v", err)
+	}
+	if !tt.HasText("添加备份源") || !tt.HasText("文件夹路径") {
+		t.Fatalf("expected Add Source modal contents, got: %v", tt.Texts())
+	}
+	saveTestPNG(t, "extra_01_add_source_modal", tt)
+	if err := tt.Click("取消"); err != nil {
+		t.Fatalf("close Add Source modal: %v", err)
+	}
+
+	// 2. Snapshots: Edit Note modal + subdirectory navigation + breadcrumbs + Up button + date popover
+	if err := tt.Click("快照浏览"); err != nil {
+		t.Fatalf("open Snapshots: %v", err)
+	}
+	if err := tt.Click("编辑备注"); err != nil {
+		t.Fatalf("open Edit Note modal: %v", err)
+	}
+	if !tt.HasText("快照描述备注") || !tt.HasText("保存备注") {
+		t.Fatalf("expected Edit Note modal fields, got: %v", tt.Texts())
+	}
+	saveTestPNG(t, "extra_02_edit_snap_modal", tt)
+	if err := tt.Click("取消"); err != nil {
+		t.Fatalf("close Edit Note modal: %v", err)
+	}
+
+	// Subdirectory drill-down via enterSubdirectory + Up button
+	a.enterSubdirectory(&kopia.DirEntry{Name: "Contracts", Type: "d", ObjectID: "kdir-contracts-01"})
+	a.setBrowserEntriesSlice([]*kopia.DirEntry{
+		{Name: "MSA-2026.pdf", Type: "f", FileSize: 256 * 1024, ObjectID: "obj-msa-1"},
+	})
+	bumpSig(a.snapDataRevSig)
+	tt.Frame()
+	if !tt.HasText("Contracts") || !tt.HasText("MSA-2026.pdf") || !tt.HasText("上级目录") {
+		t.Fatalf("expected subdirectory breadcrumb + Up button + child entry, got: %v", tt.Texts())
+	}
+	saveTestPNG(t, "extra_03_snapshots_subdir_breadcrumbs", tt)
+	if err := tt.Click("上级目录"); err != nil {
+		t.Fatalf("click Up button in snapshot browser: %v", err)
+	}
+	if len(a.browserBreadcrumbs) != 1 {
+		t.Fatalf("expected 1 root breadcrumb after clicking Up, got %d", len(a.browserBreadcrumbs))
+	}
+
+	// 3. Policies: remaining 4 tabs + target switching + dirty state + Add Path Policy modal
+	if err := tt.Click("备份策略"); err != nil {
+		t.Fatalf("open Policies: %v", err)
+	}
+	for _, tab := range []struct {
+		label string
+		shot  string
+	}{
+		{"文件与忽略", "extra_04_policies_files"},
+		{"压缩设置", "extra_05_policies_compression"},
+		{"上传与容错", "extra_06_policies_upload_errors"},
+		{"钩子与日志", "extra_07_policies_hooks_logging"},
+	} {
+		if err := tt.Click(tab.label); err != nil {
+			t.Fatalf("click policy tab %s: %v", tab.label, err)
+		}
+		saveTestPNG(t, tab.shot, tt)
+	}
+	// Switch target to /Users/alex/Documents and verify editor header updates
+	if err := tt.Click("/Users/alex/Documents"); err != nil {
+		t.Fatalf("switch policy target: %v", err)
+	}
+	if !strings.Contains(a.policyTargetStr, "/Users/alex/Documents") {
+		t.Fatalf("expected policyTargetStr to switch to /Users/alex/Documents, got %q", a.policyTargetStr)
+	}
+	// Open Add Path Policy modal
+	if err := tt.Click("新增目录策略"); err != nil {
+		t.Fatalf("open Add Path Policy modal: %v", err)
+	}
+	saveTestPNG(t, "extra_08_add_policy_modal", tt)
+	if err := tt.Click("取消"); err != nil {
+		t.Fatalf("close Add Path Policy modal: %v", err)
+	}
+
+	// 4. Tasks & Logs: Server Output tab
+	if err := tt.Click("任务与日志"); err != nil {
+		t.Fatalf("open Tasks: %v", err)
+	}
+	if err := tt.Click("Kopia 服务日志"); err != nil {
+		t.Fatalf("open Server Output tab: %v", err)
+	}
+	if !tt.HasText("SERVER ADDRESS: https://127.0.0.1:54120") {
+		t.Fatalf("expected server logs to render, got: %v", tt.Texts())
+	}
+	saveTestPNG(t, "extra_09_tasks_server_logs", tt)
+
+	// 5. Repository: Bandwidth & Throttle tab + Notifications tab
+	if err := tt.Click("仓库与维护"); err != nil {
+		t.Fatalf("open Repository: %v", err)
+	}
+	if err := tt.Click("带宽与速率限制"); err != nil {
+		t.Fatalf("open Throttle tab: %v", err)
+	}
+	saveTestPNG(t, "extra_10_repo_throttle", tt)
+	if err := tt.Click("外部通知配置"); err != nil {
+		t.Fatalf("open Notifications tab: %v", err)
+	}
+	if !tt.HasText("ops-webhook") {
+		t.Fatalf("expected seeded notification profile ops-webhook, got: %v", tt.Texts())
+	}
+	saveTestPNG(t, "extra_11_repo_notifications", tt)
+
+	// 6. Search: reactive query & advanced filter typing
+	if err := tt.Click("全局搜索"); err != nil {
+		t.Fatalf("open Search: %v", err)
+	}
+	a.searchQuerySig.Set("roadmap")
+	tt.Frame()
+	if !tt.HasText("2026-Product-Roadmap.pdf") || tt.HasText("Archive/accidental-delete.key") {
+		t.Fatalf("expected query='roadmap' to filter search results cleanly, got: %v", tt.Texts())
+	}
+	a.searchQuerySig.Set("")
+	tt.Frame()
+
+	assertReactiveClean(t, tt)
+	a.desktopRunning = false
+
+	// 7. Empty Backups state, Onboarding view, and Connecting state
+	tmpEmpty := t.TempDir()
+	emptyCfg := config.DefaultSettings()
+	emptyCfg.Language = config.LangZhHans
+	emptyCfg.Theme = config.ThemeDark
+	emptyCfg.ConfigDir = tmpEmpty
+	aEmpty := New(Options{
+		UserDataDir:    tmpEmpty,
+		CacheDir:       tmpEmpty,
+		LogDir:         tmpEmpty,
+		Settings:       &emptyCfg,
+		PreferredLangs: []string{"zh-Hans"},
+		DisableServers: true,
+	})
+	ttEmpty := ui.NewTester(aEmpty.View, 1240, 800)
+	ttEmpty.SetDark(true)
+	ttEmpty.Frame()
+	if !ttEmpty.HasText("暂无备份目录") {
+		t.Fatalf("expected empty backups state, got: %v", ttEmpty.Texts())
+	}
+	saveTestPNG(t, "extra_12_backups_empty_zh_dark", ttEmpty)
+	assertReactiveClean(t, ttEmpty)
+
+	// Onboarding wizard view directly
+	ttOnboard := ui.NewTester(func() {
+		ui.Current().SetTheme(buildAppTheme(true, config.AccentBlue))
+		aEmpty.renderRepoOnboarding()
+	}, 1240, 800)
+	ttOnboard.SetDark(true)
+	ttOnboard.Frame()
+	if !ttOnboard.HasText("连接已有仓库") || !ttOnboard.HasText("创建新仓库") {
+		t.Fatalf("expected Onboarding wizard content, got: %v", ttOnboard.Texts())
+	}
+	saveTestPNG(t, "extra_13_onboarding_zh_dark", ttOnboard)
+	assertReactiveClean(t, ttOnboard)
+
+	// Connecting state directly
+	aEmpty.settings.Repositories = []config.RepoProfile{
+		{ID: "repo-wait", Name: "Pending Vault", ConfigFile: tmpEmpty + "/repo.config", StorageHint: "s3: pending"},
+	}
+	aEmpty.settings.ActiveRepoID = "repo-wait"
+	aEmpty.SeedRepoState("repo-wait", kopia.RepoSnapshotState{
+		Profile: aEmpty.settings.Repositories[0],
+	})
+	ttConn := ui.NewTester(func() {
+		ui.Current().SetTheme(buildAppTheme(true, config.AccentBlue))
+		aEmpty.renderRepoConnecting()
+	}, 1240, 800)
+	ttConn.SetDark(true)
+	ttConn.Frame()
+	saveTestPNG(t, "extra_14_connecting_zh_dark", ttConn)
+	assertReactiveClean(t, ttConn)
+}

@@ -17,7 +17,7 @@
 // @ref default app.view_backups sha256:2dcdbb03a03cc297
 // @ref default app.view_connect sha256:09aab3e63b0eb131
 // @ref default app.view_diff sha256:2a857cdefb2a7794
-// @ref default app.view_policies sha256:bc035c30ff149ed4
+// @ref default app.view_policies sha256:abc3328737fe9edd
 // @ref default app.view_search sha256:0eb95dcf18c33315
 // @ref default app.view_snapshots sha256:cf389c4bf51c404f
 // @ref default app.view_tasks_repo_settings sha256:646c6ad2f6ffb4f3

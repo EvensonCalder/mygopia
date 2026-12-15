@@ -16,7 +16,7 @@
 // @ref default app.theme sha256:baa143a3d5228a1c
 // @ref default app.view_connect sha256:09aab3e63b0eb131
 // @ref default app.view_diff sha256:2a857cdefb2a7794
-// @ref default app.view_policies sha256:bc035c30ff149ed4
+// @ref default app.view_policies sha256:abc3328737fe9edd
 // Snapshot timeline, directory tree browser, FUSE/WebDAV mount integration, and file restore modal.
 
 package app

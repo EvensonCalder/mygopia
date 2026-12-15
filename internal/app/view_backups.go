@@ -14,7 +14,7 @@
 // @ref default app.theme sha256:baa143a3d5228a1c
 // @ref default app.view_connect sha256:09aab3e63b0eb131
 // @ref default app.view_diff sha256:2a857cdefb2a7794
-// @ref default app.view_policies sha256:bc035c30ff149ed4
+// @ref default app.view_policies sha256:abc3328737fe9edd
 // @ref default app.view_snapshots sha256:cf389c4bf51c404f
 // Backups dashboard view rendering repository summary metrics, backup sources, and snapshot/pause/delete actions.
 

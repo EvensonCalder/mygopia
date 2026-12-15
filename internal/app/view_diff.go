@@ -15,7 +15,7 @@
 // @ref default app.icons sha256:a3df148b095e3dde
 // @ref default app.signals sha256:0be1f28dd5b20172
 // @ref default app.theme sha256:baa143a3d5228a1c
-// @ref default app.view_policies sha256:bc035c30ff149ed4
+// @ref default app.view_policies sha256:abc3328737fe9edd
 // @ref default app.view_snapshots sha256:cf389c4bf51c404f
 // Snapshot-to-snapshot and snapshot-to-local-folder comparison view with inline LCS line diff preview.
 
