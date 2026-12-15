@@ -1,5 +1,5 @@
 // @scope.file app.view_tasks_repo_settings
-// @hash sha256:c9a89804bdfa4cb6
+// @hash sha256:a8e4328b661f3948
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
@@ -10,10 +10,10 @@
 // @ref default kopia.manager sha256:332d271a00525eae
 // @ref default kopia.types sha256:06dd81559d688041
 // @ref default app.cache sha256:6e5e1b91e6872ef4
-// @ref default app.core sha256:af54835ed886638c
+// @ref default app.core sha256:5bef555fd02e3652
 // @ref default app.locale sha256:0ce2d55e5d85d9b3
 // @ref default app.signals sha256:049977b3c317000e
-// @ref default app.theme sha256:a48a3ed3a37a7f99
+// @ref default app.theme sha256:d504c19148fdbe63
 // @ref default app.view_connect sha256:09aab3e63b0eb131
 // @ref default app.view_diff sha256:d14c18e33f11fc4e
 // Tasks/logs inspector, repository settings (format, bandwidth, maintenance, notifications), and app preferences view.
@@ -1344,7 +1344,7 @@ func (a *App) renderSettingsView() {
 			card(func() {
 				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 					ui.Text(locales.AboutMygopia()).Style(s.FontSize(14), s.FontWeight(600))
-					ui.Badge("v" + AppVersion + " · MIT")
+					pillBadge("v"+AppVersion+" · MIT", false)
 				})
 				if a.userDataDir != "" {
 					kvRow(locales.DataDirectory(), filepath.Clean(a.userDataDir))

@@ -1,5 +1,5 @@
 // @scope.file app.theme
-// @hash sha256:a48a3ed3a37a7f99
+// @hash sha256:d504c19148fdbe63
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
 // @ref default config.store sha256:b49642aa028d360a
@@ -294,15 +294,15 @@ func metricCard(label, value, sub string) {
 		})
 }
 
-// compactButton renders a secondary compact button with balanced CJK/Latin breathing room.
+// compactButton renders a secondary compact button with optically centered CJK/Latin breathing room.
 func compactButton(label string) ui.Element {
-	return ui.Button(label).Style(style.Padding(5, 12), style.Radius(6), style.FontSize(11.5))
+	return ui.Button(label).Style(style.Padding(4, 12, 6, 12), style.Radius(6), style.FontSize(11.5))
 }
 
-// compactPrimaryButton renders an accented compact button with balanced CJK/Latin breathing room
+// compactPrimaryButton renders an accented compact button with optically centered CJK/Latin breathing room
 // and matching height to compactButton (which carries a 1px theme border).
 func compactPrimaryButton(label string) ui.Element {
-	return ui.PrimaryButton(label).Style(style.Padding(5, 12), style.Radius(6), style.FontSize(11.5), style.BorderWidth(1), style.BorderColor(style.Transparent))
+	return ui.PrimaryButton(label).Style(style.Padding(4, 12, 6, 12), style.Radius(6), style.FontSize(11.5), style.BorderWidth(1), style.BorderColor(style.Transparent))
 }
 
 // tooltipBelow attaches a hover/focus tooltip below anchor so top-bar / sidebar-header controls never overlap macOS traffic lights.
@@ -361,9 +361,32 @@ func sourceSelectOptions(sources []*kopia.SourceStatus, st kopia.RepoSnapshotSta
 // statusPill renders a restrained semantic pill badge.
 func statusPill(text string, fg, bg style.Color) ui.Element {
 	return ui.Row().
-		Style(style.Align(style.Center), style.Padding(3, 9), style.Radius(999), style.Background(bg), style.NoShrink(true)).
+		Style(style.Align(style.Center), style.Padding(2, 9, 4, 9), style.Radius(999), style.Background(bg), style.NoShrink(true)).
 		Children(func() {
 			ui.Text(text).Style(style.FontSize(11), style.FontWeight(500), style.TextColor(fg), style.SingleLine(true))
+		})
+}
+
+// pillBadge renders a sleek, optically centered count or info pill.
+func pillBadge[V ui.StringValue](text V, accent bool) ui.Element {
+	p := paletteOf()
+	bg := style.Palette.SurfaceHover
+	fg := p.text
+	if accent {
+		bg = style.Palette.Accent
+		fg = style.Palette.AccentText
+	}
+	return ui.Row().
+		Style(
+			style.Align(style.Center), style.Justify(style.Center),
+			style.MinWidth(18), style.Height(18), style.Padding(0, 6, 1, 6),
+			style.Radius(999), style.Background(bg), style.NoShrink(true),
+		).
+		Children(func() {
+			ui.Text(text).Style(
+				style.FontSize(10.5), style.FontWeight(600), style.FontFeatures("tnum"),
+				style.TextColor(fg), style.SingleLine(true),
+			)
 		})
 }
 
@@ -380,7 +403,7 @@ func tableStatusPillDyn(selected func() bool, text string, fg, bg style.Color) u
 	return ui.Row().
 		Style(
 			style.Align(style.Center),
-			style.Padding(3, 9),
+			style.Padding(2, 9, 4, 9),
 			style.Radius(999),
 			style.Background(func() style.Color {
 				if selected() {

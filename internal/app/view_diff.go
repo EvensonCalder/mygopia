@@ -11,12 +11,12 @@
 // @ref default kopia.manager sha256:332d271a00525eae
 // @ref default kopia.types sha256:06dd81559d688041
 // @ref default app.cache sha256:6e5e1b91e6872ef4
-// @ref default app.core sha256:af54835ed886638c
+// @ref default app.core sha256:5bef555fd02e3652
 // @ref default app.icons sha256:639721f195807998
 // @ref default app.signals sha256:049977b3c317000e
-// @ref default app.theme sha256:a48a3ed3a37a7f99
+// @ref default app.theme sha256:d504c19148fdbe63
 // @ref default app.view_policies sha256:6b5f9d2f219d09b3
-// @ref default app.view_snapshots sha256:3e336293f668144f
+// @ref default app.view_snapshots sha256:e7fd81b7cb3dfd73
 // Snapshot-to-snapshot and snapshot-to-local-folder comparison view with inline LCS line diff preview.
 
 package app

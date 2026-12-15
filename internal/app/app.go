@@ -1,5 +1,5 @@
 // @scope.file app.core
-// @hash sha256:af54835ed886638c
+// @hash sha256:5bef555fd02e3652
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
@@ -13,14 +13,14 @@
 // @ref default app.icons sha256:639721f195807998
 // @ref default app.locale sha256:0ce2d55e5d85d9b3
 // @ref default app.signals sha256:049977b3c317000e
-// @ref default app.theme sha256:a48a3ed3a37a7f99
+// @ref default app.theme sha256:d504c19148fdbe63
 // @ref default app.view_backups sha256:692dbf5a0be45f3f
 // @ref default app.view_connect sha256:09aab3e63b0eb131
 // @ref default app.view_diff sha256:d14c18e33f11fc4e
 // @ref default app.view_policies sha256:6b5f9d2f219d09b3
-// @ref default app.view_search sha256:1706f9bd7ebc15af
-// @ref default app.view_snapshots sha256:3e336293f668144f
-// @ref default app.view_tasks_repo_settings sha256:c9a89804bdfa4cb6
+// @ref default app.view_search sha256:ce9aefb500a4869a
+// @ref default app.view_snapshots sha256:e7fd81b7cb3dfd73
+// @ref default app.view_tasks_repo_settings sha256:a8e4328b661f3948
 // Root retained signal-driven desktop application controller, window/tray lifecycle, and two-phase repository refresh.
 
 package app
@@ -1820,10 +1820,7 @@ func (a *App) renderSidebarNavBody(collapsed bool) {
 					)
 					if badgeFn != nil {
 						ui.Show(func() bool { return badgeFn() != "" }, func() {
-							b := ui.Badge(badgeFn)
-							if badgeAccent {
-								b.Style(style.Background(style.Palette.Accent), style.TextColor(style.Palette.AccentText))
-							}
+							pillBadge(badgeFn, badgeAccent)
 						})
 					}
 					ui.Box().Style(style.Width(10), style.NoShrink(true))

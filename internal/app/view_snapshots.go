@@ -1,5 +1,5 @@
 // @scope.file app.view_snapshots
-// @hash sha256:3e336293f668144f
+// @hash sha256:e7fd81b7cb3dfd73
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
@@ -10,10 +10,10 @@
 // @ref default kopia.manager sha256:332d271a00525eae
 // @ref default kopia.types sha256:06dd81559d688041
 // @ref default app.cache sha256:6e5e1b91e6872ef4
-// @ref default app.core sha256:af54835ed886638c
+// @ref default app.core sha256:5bef555fd02e3652
 // @ref default app.icons sha256:639721f195807998
 // @ref default app.signals sha256:049977b3c317000e
-// @ref default app.theme sha256:a48a3ed3a37a7f99
+// @ref default app.theme sha256:d504c19148fdbe63
 // @ref default app.view_connect sha256:09aab3e63b0eb131
 // @ref default app.view_diff sha256:d14c18e33f11fc4e
 // @ref default app.view_policies sha256:6b5f9d2f219d09b3
@@ -978,37 +978,37 @@ func (a *App) renderSnapshotBrowserPane() {
 		emptyState(iconFolder, locales.SelectASnapshotToBrowseFiles(), "", "", nil)
 	}, func() {
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(14, 16), style.Gap(10)).Children(func() {
-			// Snapshot Action Header
-			ui.Row().Style(style.Align(style.Center), style.Gap(8), style.Wrap(true)).Children(func() {
-				ui.Show(func() bool {
-					a.snapDataRevSig.Get()
-					return len(a.browserBreadcrumbs) > 1
-				}, func() {
-					ui.Button(locales.Up()).OnClick(func() {
-						if len(a.browserBreadcrumbs) > 1 {
-							prevIdx := len(a.browserBreadcrumbs) - 2
-							a.browserBreadcrumbs = a.browserBreadcrumbs[:prevIdx+1]
-							a.browserPageOffset = 0
-							a.browserPageOffsetSig.Set(0)
-							a.loadDirectoryEntriesAsync(a.browserBreadcrumbs[prevIdx].OID)
-							bumpSig(a.snapDataRevSig)
-						}
+			// Snapshot Action Header (Path group on left, unbreakable Action Toolbar group on right)
+			ui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8), style.Wrap(true)).Children(func() {
+				ui.Row().Style(style.Align(style.Center), style.Gap(8), style.Grow(1), style.MinWidth(200)).Children(func() {
+					ui.Show(func() bool {
+						a.snapDataRevSig.Get()
+						return len(a.browserBreadcrumbs) > 1
+					}, func() {
+						compactButton(locales.Up()).OnClick(func() {
+							if len(a.browserBreadcrumbs) > 1 {
+								prevIdx := len(a.browserBreadcrumbs) - 2
+								a.browserBreadcrumbs = a.browserBreadcrumbs[:prevIdx+1]
+								a.browserPageOffset = 0
+								a.browserPageOffsetSig.Set(0)
+								a.loadDirectoryEntriesAsync(a.browserBreadcrumbs[prevIdx].OID)
+								bumpSig(a.snapDataRevSig)
+							}
+						})
+					})
+
+					ui.Show(func() bool { return len(crumbsMemo.Get()) > 0 }, func() {
+						ui.Breadcrumbs(crumbsMemo, func(chosenCrumb int) {
+							if chosenCrumb >= 0 && chosenCrumb < len(a.browserBreadcrumbs) {
+								a.browserBreadcrumbs = a.browserBreadcrumbs[:chosenCrumb+1]
+								a.browserPageOffset = 0
+								a.browserPageOffsetSig.Set(0)
+								a.loadDirectoryEntriesAsync(a.browserBreadcrumbs[chosenCrumb].OID)
+								bumpSig(a.snapDataRevSig)
+							}
+						}).Label(locales.Path())
 					})
 				})
-
-				ui.Show(func() bool { return len(crumbsMemo.Get()) > 0 }, func() {
-					ui.Breadcrumbs(crumbsMemo, func(chosenCrumb int) {
-						if chosenCrumb >= 0 && chosenCrumb < len(a.browserBreadcrumbs) {
-							a.browserBreadcrumbs = a.browserBreadcrumbs[:chosenCrumb+1]
-							a.browserPageOffset = 0
-							a.browserPageOffsetSig.Set(0)
-							a.loadDirectoryEntriesAsync(a.browserBreadcrumbs[chosenCrumb].OID)
-							bumpSig(a.snapDataRevSig)
-						}
-					}).Label(locales.Path())
-				})
-
-				ui.Spacer()
 
 				ui.Dynamic(func() {
 					a.stateRev.Get()
@@ -1030,60 +1030,62 @@ func (a *App) renderSnapshotBrowserPane() {
 						}
 					}
 
-					curSnapSrc := parseTargetKey(a.snapSourceStr, st)
-					_, snapHasLocal := a.resolveLocalDiffDir(curSnapSrc, st)
-					if len(a.snapshots) >= 2 || (len(a.snapshots) == 1 && snapHasLocal) {
-						ui.Button(locales.CompareProgress()).OnClick(func() {
-							if sn.ID == a.snapshots[0].ID {
-								if snapHasLocal {
-									a.openDiffForSource(curSnapSrc, sn.ID, diffTargetLocalDir)
-								} else if len(a.snapshots) >= 2 {
-									a.openDiffForSource(curSnapSrc, a.snapshots[1].ID, a.snapshots[0].ID)
+					ui.Row().Style(style.Align(style.Center), style.Gap(6), style.NoShrink(true)).Children(func() {
+						curSnapSrc := parseTargetKey(a.snapSourceStr, st)
+						_, snapHasLocal := a.resolveLocalDiffDir(curSnapSrc, st)
+						if len(a.snapshots) >= 2 || (len(a.snapshots) == 1 && snapHasLocal) {
+							compactButton(locales.CompareProgress()).OnClick(func() {
+								if sn.ID == a.snapshots[0].ID {
+									if snapHasLocal {
+										a.openDiffForSource(curSnapSrc, sn.ID, diffTargetLocalDir)
+									} else if len(a.snapshots) >= 2 {
+										a.openDiffForSource(curSnapSrc, a.snapshots[1].ID, a.snapshots[0].ID)
+									}
+								} else {
+									a.openDiffForSource(curSnapSrc, sn.ID, a.snapshots[0].ID)
 								}
-							} else {
-								a.openDiffForSource(curSnapSrc, sn.ID, a.snapshots[0].ID)
-							}
-						})
-					}
-
-					if mountedPath != "" {
-						if a.desktopRunning {
-							ui.Button(locales.OpenMount()).OnClick(func() {
-								_ = mygo.Shell.OpenPath(mountedPath)
 							})
 						}
-						ui.Button(locales.Unmount()).OnClick(func() {
-							a.unmountAction(sn.RootID)
-						})
-					} else {
-						ui.Button(locales.Mount()).OnClick(func() {
-							a.mountAction(sn.RootID)
-						})
-					}
 
-					isPinned := len(sn.Pins) > 0
-					pinBtnText := locales.Pin()
-					if isPinned {
-						pinBtnText = locales.Unpin()
-					}
-					ui.Button(pinBtnText).OnClick(func() {
-						a.toggleSnapshotPinAction(sn)
-					})
-
-					ui.Button(locales.EditNote()).OnClick(func() {
-						a.editSnapID = sn.ID
-						a.editSnapDesc = sn.Description
-						a.editSnapPinned = isPinned
-						a.editSnapModalOpen = true
-						a.editSnapModalOpenSig.Set(true)
-					})
-
-					ui.PrimaryButton(locales.Restore()).OnClick(func() {
-						defName := "restore"
-						if len(a.browserBreadcrumbs) > 1 {
-							defName = a.browserBreadcrumbs[len(a.browserBreadcrumbs)-1].Name
+						if mountedPath != "" {
+							if a.desktopRunning {
+								compactButton(locales.OpenMount()).OnClick(func() {
+									_ = mygo.Shell.OpenPath(mountedPath)
+								})
+							}
+							compactButton(locales.Unmount()).OnClick(func() {
+								a.unmountAction(sn.RootID)
+							})
+						} else {
+							compactButton(locales.Mount()).OnClick(func() {
+								a.mountAction(sn.RootID)
+							})
 						}
-						a.openRestoreModal(a.settings.ActiveRepoID, currentOID, defName)
+
+						isPinned := len(sn.Pins) > 0
+						pinBtnText := locales.Pin()
+						if isPinned {
+							pinBtnText = locales.Unpin()
+						}
+						compactButton(pinBtnText).OnClick(func() {
+							a.toggleSnapshotPinAction(sn)
+						})
+
+						compactButton(locales.EditNote()).OnClick(func() {
+							a.editSnapID = sn.ID
+							a.editSnapDesc = sn.Description
+							a.editSnapPinned = isPinned
+							a.editSnapModalOpen = true
+							a.editSnapModalOpenSig.Set(true)
+						})
+
+						compactPrimaryButton(locales.Restore()).OnClick(func() {
+							defName := "restore"
+							if len(a.browserBreadcrumbs) > 1 {
+								defName = a.browserBreadcrumbs[len(a.browserBreadcrumbs)-1].Name
+							}
+							a.openRestoreModal(a.settings.ActiveRepoID, currentOID, defName)
+						})
 					})
 				})
 			})

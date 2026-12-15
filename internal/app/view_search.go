@@ -1,5 +1,5 @@
 // @scope.file app.view_search
-// @hash sha256:1706f9bd7ebc15af
+// @hash sha256:ce9aefb500a4869a
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
@@ -8,12 +8,12 @@
 // @ref default index.search sha256:dee0e6b0225186a9
 // @ref default kopia.manager sha256:332d271a00525eae
 // @ref default kopia.types sha256:06dd81559d688041
-// @ref default app.core sha256:af54835ed886638c
+// @ref default app.core sha256:5bef555fd02e3652
 // @ref default app.icons sha256:639721f195807998
 // @ref default app.signals sha256:049977b3c317000e
-// @ref default app.theme sha256:a48a3ed3a37a7f99
+// @ref default app.theme sha256:d504c19148fdbe63
 // @ref default app.view_diff sha256:d14c18e33f11fc4e
-// @ref default app.view_snapshots sha256:3e336293f668144f
+// @ref default app.view_snapshots sha256:e7fd81b7cb3dfd73
 // Cross-repository file/folder version search view with version history inspection and one-click restore.
 
 package app
@@ -812,7 +812,7 @@ func (a *App) renderSearchView() {
 
 				ui.Show(inspectorOpenMemo, func() {
 					ui.SplitPercent(a.searchDetailSplitSig, func() {
-						ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Margin(0, 8, 0, 0)).Children(func() {
+						ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 							buildTable(true)
 						})
 					}, func() {
@@ -823,7 +823,7 @@ func (a *App) renderSearchView() {
 							}
 							a.renderSearchInspector(*item)
 						})
-					}).Reset(64).Limits(ui.SplitLimits{FirstMin: 360, SecondMin: 280}).Style(s.Grow(1))
+					}).Gap(10).Reset(64).Limits(ui.SplitLimits{FirstMin: 360, SecondMin: 280}).Style(s.Grow(1))
 				}, func() {
 					buildTable(false)
 				})
@@ -894,7 +894,7 @@ func (a *App) renderSearchInspector(item index.SearchItem) {
 		ui.Box().Style(s.Height(1), s.Background(p.border), s.NoShrink(true))
 		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 			ui.Text(locales.VersionHistory()).Style(s.FontSize(12.5), s.FontWeight(600), s.Grow(1))
-			ui.Badge(intToStr(verBadgeCount))
+			pillBadge(intToStr(verBadgeCount), false)
 		})
 
 		if len(history) > 4 {
