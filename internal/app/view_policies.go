@@ -1,5 +1,5 @@
 // @scope.file app.view_policies
-// @hash sha256:abc3328737fe9edd
+// @hash sha256:6b5f9d2f219d09b3
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
 // @ref default config.store sha256:b49642aa028d360a
@@ -7,9 +7,9 @@
 // @ref default kopia.manager sha256:332d271a00525eae
 // @ref default kopia.types sha256:06dd81559d688041
 // @ref default app.cache sha256:6e5e1b91e6872ef4
-// @ref default app.core sha256:830d7645eba5e72c
+// @ref default app.core sha256:a6485753a178a5c8
 // @ref default app.signals sha256:0be1f28dd5b20172
-// @ref default app.theme sha256:baa143a3d5228a1c
+// @ref default app.theme sha256:a48a3ed3a37a7f99
 // @ref default app.view_connect sha256:09aab3e63b0eb131
 // Retention, scheduling, compression, ignore-rule, error-handling, and hook policy editor view.
 
@@ -423,6 +423,7 @@ func (a *App) renderPolicyTargetsSidebar() {
 							bg = p.accentSoft
 						}
 						btn := ui.ButtonBase().Key("pol-tgt-"+key).
+							Tooltip(label).
 							Style(
 								style.Padding(7, 9), style.Radius(7), style.Background(bg),
 								style.Hover(style.Background(style.Palette.SurfaceHover)),

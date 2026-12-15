@@ -1,5 +1,5 @@
 // @scope.file app.core
-// @hash sha256:830d7645eba5e72c
+// @hash sha256:a6485753a178a5c8
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
@@ -10,17 +10,17 @@
 // @ref default kopia.manager sha256:332d271a00525eae
 // @ref default kopia.types sha256:06dd81559d688041
 // @ref default app.cache sha256:6e5e1b91e6872ef4
-// @ref default app.icons sha256:a3df148b095e3dde
+// @ref default app.icons sha256:639721f195807998
 // @ref default app.locale sha256:0ce2d55e5d85d9b3
 // @ref default app.signals sha256:0be1f28dd5b20172
-// @ref default app.theme sha256:baa143a3d5228a1c
-// @ref default app.view_backups sha256:2dcdbb03a03cc297
+// @ref default app.theme sha256:a48a3ed3a37a7f99
+// @ref default app.view_backups sha256:692dbf5a0be45f3f
 // @ref default app.view_connect sha256:09aab3e63b0eb131
-// @ref default app.view_diff sha256:2a857cdefb2a7794
-// @ref default app.view_policies sha256:abc3328737fe9edd
-// @ref default app.view_search sha256:0eb95dcf18c33315
-// @ref default app.view_snapshots sha256:cf389c4bf51c404f
-// @ref default app.view_tasks_repo_settings sha256:646c6ad2f6ffb4f3
+// @ref default app.view_diff sha256:b282549bfa2d04b5
+// @ref default app.view_policies sha256:6b5f9d2f219d09b3
+// @ref default app.view_search sha256:4e92429cc34bc05a
+// @ref default app.view_snapshots sha256:163afbc0f55f66c9
+// @ref default app.view_tasks_repo_settings sha256:c9a89804bdfa4cb6
 // Root retained signal-driven desktop application controller, window/tray lifecycle, and two-phase repository refresh.
 
 package app
@@ -1768,7 +1768,7 @@ func (a *App) renderSidebarNavBody(collapsed bool) {
 						return prof.Name
 					}).Style(style.FontSize(12.5), style.FontWeight(600), style.Grow(1), style.SingleLine(true))
 					ui.Box().Style(style.Width(4), style.NoShrink(true))
-					ui.Text("▾").Style(style.FontSize(10), style.TextColor(p.muted), style.NoShrink(true))
+					ui.Icon(iconChevronDown).Style(style.FontSize(13.5), style.TextColor(p.muted), style.NoShrink(true))
 					ui.Box().Style(style.Width(8), style.NoShrink(true))
 				})
 				attachRepoMenus(repoBtn)

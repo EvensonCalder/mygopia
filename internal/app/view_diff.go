@@ -1,5 +1,5 @@
 // @scope.file app.view_diff
-// @hash sha256:2a857cdefb2a7794
+// @hash sha256:b282549bfa2d04b5
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
@@ -11,12 +11,12 @@
 // @ref default kopia.manager sha256:332d271a00525eae
 // @ref default kopia.types sha256:06dd81559d688041
 // @ref default app.cache sha256:6e5e1b91e6872ef4
-// @ref default app.core sha256:830d7645eba5e72c
-// @ref default app.icons sha256:a3df148b095e3dde
+// @ref default app.core sha256:a6485753a178a5c8
+// @ref default app.icons sha256:639721f195807998
 // @ref default app.signals sha256:0be1f28dd5b20172
-// @ref default app.theme sha256:baa143a3d5228a1c
-// @ref default app.view_policies sha256:abc3328737fe9edd
-// @ref default app.view_snapshots sha256:cf389c4bf51c404f
+// @ref default app.theme sha256:a48a3ed3a37a7f99
+// @ref default app.view_policies sha256:6b5f9d2f219d09b3
+// @ref default app.view_snapshots sha256:163afbc0f55f66c9
 // Snapshot-to-snapshot and snapshot-to-local-folder comparison view with inline LCS line diff preview.
 
 package app
@@ -1388,10 +1388,10 @@ func (a *App) renderDiffView() {
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16, 18), style.Gap(12)).Children(func() {
 			// Top Snapshot Selector & Quick Presets Card (statically mounted)
 			card(func() {
-				// Row 1: Backup Source (left) + Quick Comparison Presets (right)
-				ui.Row().Style(style.Align(style.Center), style.Wrap(true), style.Gap(8)).Children(func() {
-					ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-						ui.Text(locales.SelectSource()).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(p.muted))
+				// Row 1: Backup Source (left, grows to fit full path) + Quick Comparison Presets (right)
+				ui.Row().Style(style.Align(style.Center), style.Wrap(true), style.Gap(10)).Children(func() {
+					ui.Row().Style(style.Align(style.Center), style.Gap(8), style.Grow(1), style.MinWidth(240)).Children(func() {
+						ui.Text(locales.SelectSource()).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(p.muted), style.NoShrink(true))
 						ui.SelectNamed(a.diffSourceSig, func() []string {
 							a.stateRev.Get()
 							_, st := a.activeRepoState()
@@ -1406,10 +1406,22 @@ func (a *App) renderDiffView() {
 								}
 							}
 							return v
-						}).Key("diff-src-sel").Style(style.MinWidth(0), style.Width(212))
+						}).Key("diff-src-sel").Tooltip(func() string {
+							v := a.diffSourceSig.Get()
+							if v == "" {
+								return ""
+							}
+							a.stateRev.Get()
+							_, st := a.activeRepoState()
+							srcKeys, srcLabels := sourceSelectOptions(st.SourceList(), st)
+							for i, k := range srcKeys {
+								if k == v && i < len(srcLabels) {
+									return srcLabels[i]
+								}
+							}
+							return v
+						}).Style(style.Grow(1), style.MinWidth(180), style.MaxWidth(420))
 					})
-
-					ui.Spacer()
 
 					ui.Dynamic(func() {
 						a.diffDataRevSig.Get()
@@ -1457,7 +1469,13 @@ func (a *App) renderDiffView() {
 									return lb
 								}
 								return id
-							}).Key("diff-base-sel").Style(style.Grow(1))
+							}).Key("diff-base-sel").Tooltip(func() string {
+								id := a.diffBaseSnapIDSig.Get()
+								if lb, ok := candidatesMemo.Get().baseLabels[id]; ok {
+									return lb
+								}
+								return id
+							}).Style(style.Grow(1))
 						})
 
 						ui.Text("→").Style(style.FontSize(14), style.FontWeight(600), style.TextColor(p.muted), style.Padding(0, 2), style.NoShrink(true))
@@ -1471,7 +1489,13 @@ func (a *App) renderDiffView() {
 									return lb
 								}
 								return id
-							}).Key("diff-target-sel").Style(style.Grow(1))
+							}).Key("diff-target-sel").Tooltip(func() string {
+								id := a.diffTargetSnapIDSig.Get()
+								if lb, ok := candidatesMemo.Get().targetLabels[id]; ok {
+									return lb
+								}
+								return id
+							}).Style(style.Grow(1))
 						})
 					})
 				})
@@ -1732,7 +1756,7 @@ func (a *App) renderDiffView() {
 										} else {
 											ui.Icon(iconFile).Style(style.FontSize(14), style.TextColor(secondaryCol))
 										}
-										ui.Text(ent.Path).Style(style.TextColor(nameColor), style.SingleLine(true))
+										ui.Text(ent.Path).Tooltip(ent.Path).Style(style.TextColor(nameColor), style.SingleLine(true))
 									})
 								case 2:
 									if ent.Kind == index.DiffAdded {

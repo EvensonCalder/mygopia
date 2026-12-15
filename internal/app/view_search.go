@@ -1,5 +1,5 @@
 // @scope.file app.view_search
-// @hash sha256:0eb95dcf18c33315
+// @hash sha256:4e92429cc34bc05a
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
@@ -8,12 +8,12 @@
 // @ref default index.search sha256:dee0e6b0225186a9
 // @ref default kopia.manager sha256:332d271a00525eae
 // @ref default kopia.types sha256:06dd81559d688041
-// @ref default app.core sha256:830d7645eba5e72c
-// @ref default app.icons sha256:a3df148b095e3dde
+// @ref default app.core sha256:a6485753a178a5c8
+// @ref default app.icons sha256:639721f195807998
 // @ref default app.signals sha256:0be1f28dd5b20172
-// @ref default app.theme sha256:baa143a3d5228a1c
-// @ref default app.view_diff sha256:2a857cdefb2a7794
-// @ref default app.view_snapshots sha256:cf389c4bf51c404f
+// @ref default app.theme sha256:a48a3ed3a37a7f99
+// @ref default app.view_diff sha256:b282549bfa2d04b5
+// @ref default app.view_snapshots sha256:163afbc0f55f66c9
 // Cross-repository file/folder version search view with version history inspection and one-click restore.
 
 package app
@@ -736,7 +736,7 @@ func (a *App) renderSearchView() {
 										} else {
 											ui.Icon(iconFile).Style(s.FontSize(14), s.TextColor(secondaryCol))
 										}
-										ui.Text(it.Path).Style(s.TextColor(nameColor), s.SingleLine(true))
+										ui.Text(it.Path).Tooltip(it.FullHostPath()).Style(s.TextColor(nameColor), s.SingleLine(true))
 									})
 								case 1:
 									if it.OnDisk {
@@ -752,19 +752,20 @@ func (a *App) renderSearchView() {
 									ui.Text(formatShortTime(it.LastSeen)).Style(s.FontFeatures("tnum"), s.TextColor(secondaryCol), s.SingleLine(true))
 								case 5:
 									_ = iconAccentCol
-									srcText := it.Source.Path
+									fullSrcText := it.Source.Path
 									allRepos := a.searchAllReposSig.Peek()
-									if compact && !allRepos && srcText != "" && len([]rune(srcText)) > 16 {
-										srcText = filepath.Base(srcText)
-									}
 									if allRepos && it.RepoName != "" {
-										srcText = "[" + it.RepoName + "] " + srcText
+										fullSrcText = "[" + it.RepoName + "] " + fullSrcText
+									}
+									srcText := fullSrcText
+									if compact && !allRepos && it.Source.Path != "" && len([]rune(it.Source.Path)) > 16 {
+										srcText = filepath.Base(it.Source.Path)
 									}
 									maxChars := 32
 									if compact {
 										maxChars = 18
 									}
-									ui.Text(shortenMiddle(srcText, maxChars)).Style(s.TextColor(secondaryCol), s.SingleLine(true))
+									ui.Text(shortenMiddle(srcText, maxChars)).Tooltip(fullSrcText).Style(s.TextColor(secondaryCol), s.SingleLine(true))
 								}
 							}).Sort(a.searchSortSig).Select(a.searchSelectedKeySig).CellMenu(func(m *ui.Menu, it index.SearchItem, _ int) {
 								if !it.IsDir && a.desktopRunning {
@@ -866,7 +867,7 @@ func (a *App) renderSearchInspector(item index.SearchItem) {
 			} else {
 				ui.Icon(iconFile).Style(s.FontSize(16), s.TextColor(p.accent))
 			}
-			ui.Text(item.Name).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(titleColor), s.Grow(1), s.SingleLine(true))
+			ui.Text(item.Name).Tooltip(item.Name).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(titleColor), s.Grow(1), s.SingleLine(true))
 			compactButton(locales.Close()).OnClick(func() {
 				a.searchSelectedRow = -1
 				a.searchSelectedKeySig.Set("")
@@ -932,7 +933,7 @@ func (a *App) renderSearchInspector(item index.SearchItem) {
 									ui.Text(formatTimestamp(v.SnapshotTime)).Style(s.FontSize(12), s.FontWeight(600), s.FontFeatures("tnum"), s.Grow(1), s.SingleLine(true))
 									ui.Text(formatBytes(v.Size)).Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(p.muted))
 								})
-								ui.Text(shortenMiddle(v.ObjectID, 28)).Style(s.Font("monospace"), s.FontSize(11), s.TextColor(p.muted), s.SingleLine(true))
+								ui.Text(shortenMiddle(v.ObjectID, 28)).Tooltip(v.ObjectID).Style(s.Font("monospace"), s.FontSize(11), s.TextColor(p.muted), s.SingleLine(true))
 								ui.Row().Style(s.Gap(6), s.Justify(s.End), s.Wrap(true), s.Padding(2, 0, 0, 0)).Children(func() {
 									if v.SnapshotID != "" && item.LatestSnapshotID != "" && v.SnapshotID != item.LatestSnapshotID {
 										compactButton(locales.DiffLatest()).Tooltip(locales.CompareWithLatest()).Style(s.Padding(4, 10)).OnClick(func() {

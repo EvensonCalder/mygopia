@@ -6,10 +6,10 @@
 // @ref default kopia.client sha256:c1253141ff6ec455
 // @ref default kopia.manager sha256:332d271a00525eae
 // @ref default kopia.types sha256:06dd81559d688041
-// @ref default app.core sha256:830d7645eba5e72c
-// @ref default app.icons sha256:a3df148b095e3dde
+// @ref default app.core sha256:a6485753a178a5c8
+// @ref default app.icons sha256:639721f195807998
 // @ref default app.signals sha256:0be1f28dd5b20172
-// @ref default app.theme sha256:baa143a3d5228a1c
+// @ref default app.theme sha256:a48a3ed3a37a7f99
 // Repository connection and initialization wizard supporting 11 storage backends and profile management.
 
 package app

@@ -1,5 +1,5 @@
 // @scope.file app.view_backups
-// @hash sha256:2dcdbb03a03cc297
+// @hash sha256:692dbf5a0be45f3f
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
@@ -9,13 +9,13 @@
 // @ref default kopia.manager sha256:332d271a00525eae
 // @ref default kopia.types sha256:06dd81559d688041
 // @ref default app.cache sha256:6e5e1b91e6872ef4
-// @ref default app.core sha256:830d7645eba5e72c
+// @ref default app.core sha256:a6485753a178a5c8
 // @ref default app.signals sha256:0be1f28dd5b20172
-// @ref default app.theme sha256:baa143a3d5228a1c
+// @ref default app.theme sha256:a48a3ed3a37a7f99
 // @ref default app.view_connect sha256:09aab3e63b0eb131
-// @ref default app.view_diff sha256:2a857cdefb2a7794
-// @ref default app.view_policies sha256:abc3328737fe9edd
-// @ref default app.view_snapshots sha256:cf389c4bf51c404f
+// @ref default app.view_diff sha256:b282549bfa2d04b5
+// @ref default app.view_policies sha256:6b5f9d2f219d09b3
+// @ref default app.view_snapshots sha256:163afbc0f55f66c9
 // Backups dashboard view rendering repository summary metrics, backup sources, and snapshot/pause/delete actions.
 
 package app
@@ -48,15 +48,11 @@ func (a *App) renderBackupsView() {
 			ui.Column().Style(s.Gap(14)).Children(func() {
 				// Summary metrics strip
 				ui.Row().Style(s.Wrap(true), s.Gap(12)).Children(func() {
-					storageTitle := "—"
-					storageSub := prof.StorageHint
-					if st.Status != nil && st.Status.Storage != "" {
-						storageTitle = strings.ToUpper(st.Status.Storage)
-						if st.ContentStats != nil && st.ContentStats.PackedBytes > 0 {
-							storageSub = formatBytes(st.ContentStats.PackedBytes)
-						}
+					storageTitle, storageSub := storageBackendSummary(prof, st)
+					if st.ContentStats != nil && st.ContentStats.PackedBytes > 0 {
+						storageSub = formatBytes(st.ContentStats.PackedBytes)
 					}
-					metricCard(locales.Storage(), storageTitle, shortenMiddle(storageSub, 30))
+					metricCard(locales.Storage(), storageTitle, storageSub)
 
 					srcSub := ""
 					if st.Sources != nil && st.Sources.LocalHost != "" {
@@ -140,7 +136,7 @@ func (a *App) renderBackupsView() {
 									ui.Icon(iconFolder).Style(s.FontSize(16.5), s.TextColor(p.accent))
 									ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 										ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-											ui.Text(src.Source.Path).Style(s.FontSize(13.5), s.FontWeight(600), s.SingleLine(true))
+											ui.Text(src.Source.Path).Tooltip(src.Source.Path).Style(s.FontSize(13.5), s.FontWeight(600), s.SingleLine(true))
 											a.renderSourceStatusBadge(src.Status)
 										})
 										hostLine := src.Source.UserName + "@" + src.Source.Host
@@ -196,7 +192,8 @@ func (a *App) renderBackupsView() {
 											ui.Textf("%s / %s", formatBytes(done), formatBytes(src.Upload.EstimatedBytes)).
 												Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(p.muted))
 											if src.Upload.CurrentDirectory != "" {
-												ui.Text(shortenMiddle(src.Upload.CurrentDirectory, 55)).
+												ui.Text(src.Upload.CurrentDirectory).
+													Tooltip(src.Upload.CurrentDirectory).
 													Style(s.FontSize(11.5), s.TextColor(p.muted), s.SingleLine(true))
 											}
 										})

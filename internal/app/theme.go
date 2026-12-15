@@ -1,5 +1,5 @@
 // @scope.file app.theme
-// @hash sha256:baa143a3d5228a1c
+// @hash sha256:a48a3ed3a37a7f99
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
 // @ref default config.store sha256:b49642aa028d360a
@@ -11,6 +11,7 @@ package app
 import (
 	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -270,9 +271,11 @@ func card(fn func()) ui.Element {
 		Children(fn)
 }
 
-// metricCard renders a compact summary stat tile with uniform vertical rhythm.
+// metricCard renders a compact summary stat tile with uniform vertical rhythm
+// and hover tooltips whenever value or subtitle text could be ellipsized.
 func metricCard(label, value, sub string) {
 	p := paletteOf()
+	fullSub := strings.TrimSpace(sub)
 	if sub == "" {
 		sub = "\u00a0"
 	}
@@ -280,8 +283,14 @@ func metricCard(label, value, sub string) {
 		Style(style.Grow(1), style.Basis(0), style.MinWidth(150), style.Padding(12, 14), style.Gap(4), style.Radius(8), style.Background(p.cardBg), style.BorderWidth(1), style.BorderColor(p.border)).
 		Children(func() {
 			ui.Text(label).Style(style.FontSize(11.5), style.TextColor(p.muted), style.SingleLine(true))
-			ui.Text(value).Style(style.FontSize(16), style.FontWeight(600), style.FontFeatures("tnum"), style.SingleLine(true))
-			ui.Text(sub).Style(style.FontSize(11.5), style.TextColor(p.muted), style.SingleLine(true))
+			valEl := ui.Text(value).Style(style.FontSize(16), style.FontWeight(600), style.FontFeatures("tnum"), style.SingleLine(true))
+			if len([]rune(value)) > 12 {
+				valEl.Tooltip(value)
+			}
+			subEl := ui.Text(sub).Style(style.FontSize(11.5), style.TextColor(p.muted), style.SingleLine(true))
+			if fullSub != "" {
+				subEl.Tooltip(fullSub)
+			}
 		})
 }
 
@@ -422,6 +431,34 @@ func emptyState(icon *ui.SVG, title, subtitle, actionLabel string, onAction func
 				ui.PrimaryButton(actionLabel).Style(style.Margin(6, 0, 0, 0)).OnClick(onAction)
 			}
 		})
+}
+
+// storageBackendSummary resolves a clean storage backend label and detail line for direct backends
+// and Kopia Repository Server connections (where Status.Storage is empty and Status.APIServerURL is set).
+func storageBackendSummary(prof config.RepoProfile, st kopia.RepoSnapshotState) (title, detail string) {
+	hint := strings.TrimSpace(prof.StorageHint)
+	if st.Status != nil {
+		if storage := strings.TrimSpace(st.Status.Storage); storage != "" {
+			return strings.ToUpper(storage), hint
+		}
+		if srvURL := strings.TrimSpace(st.Status.APIServerURL); srvURL != "" {
+			return "Kopia Server", srvURL
+		}
+	}
+	if hint != "" {
+		if kind, rest, ok := strings.Cut(hint, ":"); ok {
+			kind = strings.TrimSpace(kind)
+			rest = strings.TrimSpace(rest)
+			if strings.EqualFold(kind, "server") {
+				return "Kopia Server", rest
+			}
+			if kind != "" {
+				return strings.ToUpper(kind), rest
+			}
+		}
+		return "—", hint
+	}
+	return "—", ""
 }
 
 // formatBytes formats byte counts cleanly (e.g. "1.42 GB", "840 KB").

@@ -1,5 +1,5 @@
 // @scope.file app.view_snapshots
-// @hash sha256:cf389c4bf51c404f
+// @hash sha256:163afbc0f55f66c9
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
@@ -10,13 +10,13 @@
 // @ref default kopia.manager sha256:332d271a00525eae
 // @ref default kopia.types sha256:06dd81559d688041
 // @ref default app.cache sha256:6e5e1b91e6872ef4
-// @ref default app.core sha256:830d7645eba5e72c
-// @ref default app.icons sha256:a3df148b095e3dde
+// @ref default app.core sha256:a6485753a178a5c8
+// @ref default app.icons sha256:639721f195807998
 // @ref default app.signals sha256:0be1f28dd5b20172
-// @ref default app.theme sha256:baa143a3d5228a1c
+// @ref default app.theme sha256:a48a3ed3a37a7f99
 // @ref default app.view_connect sha256:09aab3e63b0eb131
-// @ref default app.view_diff sha256:2a857cdefb2a7794
-// @ref default app.view_policies sha256:abc3328737fe9edd
+// @ref default app.view_diff sha256:b282549bfa2d04b5
+// @ref default app.view_policies sha256:6b5f9d2f219d09b3
 // Snapshot timeline, directory tree browser, FUSE/WebDAV mount integration, and file restore modal.
 
 package app
@@ -588,7 +588,7 @@ func (a *App) renderSnapshotTimelinePane() {
 	}, nil)
 
 	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12), style.Gap(8), style.Background(p.cardBg)).Children(func() {
-		// Source selector + Compare button
+		// Source selector
 		ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 			ui.SelectNamed(a.snapSourceSig, func() []string {
 				a.stateRev.Get()
@@ -604,24 +604,21 @@ func (a *App) renderSnapshotTimelinePane() {
 					}
 				}
 				return v
-			}).Key("snap-source-sel").Label(locales.SelectSource()).Style(style.MinWidth(0), style.Grow(1))
-
-			ui.Show(func() bool {
-				a.snapDataRevSig.Get()
-				return len(a.snapshots) >= 2
-			}, func() {
-				ui.Button("").Label(locales.CompareProgress()).Tooltip(locales.CompareSnapshots()).Style(style.Padding(5, 7)).Children(func() {
-					ui.Icon(iconDiff).Style(style.FontSize(13.5))
-				}).OnClick(func() {
-					_, st := a.activeRepoState()
-					src := parseTargetKey(a.snapSourceStr, st)
-					baseID := a.snapshots[1].ID
-					if a.selectedSnapIdx > 0 && a.selectedSnapIdx < len(a.snapshots) {
-						baseID = a.snapshots[a.selectedSnapIdx].ID
+			}).Key("snap-source-sel").Label(locales.SelectSource()).Tooltip(func() string {
+				v := a.snapSourceSig.Get()
+				if v == "" {
+					return ""
+				}
+				a.stateRev.Get()
+				_, st := a.activeRepoState()
+				srcKeys, srcLabels := sourceSelectOptions(st.SourceList(), st)
+				for i, k := range srcKeys {
+					if k == v && i < len(srcLabels) {
+						return srcLabels[i]
 					}
-					a.openDiffForSource(src, baseID, a.snapshots[0].ID)
-				})
-			})
+				}
+				return v
+			}).Style(style.MinWidth(0), style.Grow(1))
 		})
 
 		// Time-range & multi-year quick jumper
@@ -737,7 +734,7 @@ func (a *App) renderSnapshotTimelinePane() {
 							}
 						})
 						if sn.Description != "" {
-							ui.Text(sn.Description).Style(style.FontSize(11), style.TextColor(subFg), style.SingleLine(true))
+							ui.Text(sn.Description).Tooltip(sn.Description).Style(style.FontSize(11), style.TextColor(subFg), style.SingleLine(true))
 						}
 					})
 
@@ -1208,14 +1205,14 @@ func (a *App) renderSnapshotBrowserPane() {
 							} else {
 								ui.Icon(iconFile).Style(style.FontSize(14), style.TextColor(secondaryCol))
 							}
-							ui.Text(ent.Name).Style(style.TextColor(nameColor), style.SingleLine(true))
+							ui.Text(ent.Name).Tooltip(ent.Name).Style(style.TextColor(nameColor), style.SingleLine(true))
 						})
 					case 1:
 						ui.Text(formatBytes(ent.LogicalSize())).Style(style.FontFeatures("tnum"), style.TextColor(primaryCol), style.SingleLine(true))
 					case 2:
 						ui.Text(formatTimestamp(ent.ModTime.Time)).Style(style.FontFeatures("tnum"), style.TextColor(secondaryCol), style.SingleLine(true))
 					case 3:
-						ui.Text(shortenMiddle(ent.ObjectID, 16)).Style(style.Font("monospace"), style.FontSize(11.5), style.TextColor(secondaryCol), style.SingleLine(true))
+						ui.Text(shortenMiddle(ent.ObjectID, 16)).Tooltip(ent.ObjectID).Style(style.Font("monospace"), style.FontSize(11.5), style.TextColor(secondaryCol), style.SingleLine(true))
 					}
 				}).Sort(a.browserSortSig).Select(a.browserSelectedKeySig).OnActivate(func(chosen *kopia.DirEntry) {
 					if chosen == nil {

@@ -1,5 +1,5 @@
 // @scope.file app.view_tasks_repo_settings
-// @hash sha256:646c6ad2f6ffb4f3
+// @hash sha256:c9a89804bdfa4cb6
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
@@ -10,12 +10,12 @@
 // @ref default kopia.manager sha256:332d271a00525eae
 // @ref default kopia.types sha256:06dd81559d688041
 // @ref default app.cache sha256:6e5e1b91e6872ef4
-// @ref default app.core sha256:830d7645eba5e72c
+// @ref default app.core sha256:a6485753a178a5c8
 // @ref default app.locale sha256:0ce2d55e5d85d9b3
 // @ref default app.signals sha256:0be1f28dd5b20172
-// @ref default app.theme sha256:baa143a3d5228a1c
+// @ref default app.theme sha256:a48a3ed3a37a7f99
 // @ref default app.view_connect sha256:09aab3e63b0eb131
-// @ref default app.view_diff sha256:2a857cdefb2a7794
+// @ref default app.view_diff sha256:b282549bfa2d04b5
 // Tasks/logs inspector, repository settings (format, bandwidth, maintenance, notifications), and app preferences view.
 
 package app
@@ -161,7 +161,7 @@ func (a *App) renderTasksView() {
 						case 0:
 							ui.Text(taskKindLabel(tk.Kind)).Style(s.FontWeight(500), s.TextColor(primaryCol), s.SingleLine(true))
 						case 1:
-							ui.Text(tk.Description).Style(s.TextColor(primaryCol), s.SingleLine(true))
+							ui.Text(tk.Description).Tooltip(tk.Description).Style(s.TextColor(primaryCol), s.SingleLine(true))
 						case 2:
 							switch tk.Status {
 							case "RUNNING":
@@ -194,7 +194,7 @@ func (a *App) renderTasksView() {
 							if tk.ErrorMessage != "" {
 								msg = tk.ErrorMessage
 							}
-							ui.Text(msg).Style(s.TextColor(secondaryCol), s.SingleLine(true))
+							ui.Text(msg).Tooltip(msg).Style(s.TextColor(secondaryCol), s.SingleLine(true))
 						}
 					}).Select(a.selectedTaskIDSig).Style(s.Grow(1))
 					tbl.Rows.KeepAccent()
@@ -382,7 +382,12 @@ func (a *App) renderRepoView() {
 							card(func() {
 								ui.Text(locales.ConnectionFormat()).Style(s.FontSize(14), s.FontWeight(600))
 								if curSt.Status != nil {
-									kvRow(locales.Storage(), strings.ToUpper(curSt.Status.Storage))
+									storageTitle, storageDetail := storageBackendSummary(curProf, curSt)
+									storageVal := storageTitle
+									if curSt.Status.Storage == "" && storageDetail != "" {
+										storageVal = storageTitle + " (" + storageDetail + ")"
+									}
+									kvRow(locales.Storage(), storageVal)
 									kvRow(locales.ConfigFile(), curProf.ConfigFile)
 									kvRow(locales.FormatVersion(), intToStr(curSt.Status.FormatVersion))
 									kvRow(locales.EncryptionAlgorithm(), curSt.Status.Encryption)

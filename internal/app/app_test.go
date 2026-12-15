@@ -1698,4 +1698,14 @@ func TestAllSubtabsModalsAndInteractiveFlows(t *testing.T) {
 	ttConn.Frame()
 	saveTestPNG(t, "extra_14_connecting_zh_dark", ttConn)
 	assertReactiveClean(t, ttConn)
+
+	// 8. Kopia Repository Server storage backend summary (Status.Storage == "", Status.APIServerURL != "")
+	srvProf := config.RepoProfile{ID: "r-srv", Name: "kopia.example.me", StorageHint: "server: https://kopia.example.me:443"}
+	srvState := kopia.RepoSnapshotState{
+		Profile: srvProf,
+		Status:  &kopia.StatusResponse{Connected: true, APIServerURL: "https://kopia.example.me:443"},
+	}
+	if title, sub := storageBackendSummary(srvProf, srvState); title != "Kopia Server" || sub != "https://kopia.example.me:443" {
+		t.Fatalf("storageBackendSummary(server) = (%q, %q), want (\"Kopia Server\", \"https://kopia.example.me:443\")", title, sub)
+	}
 }
