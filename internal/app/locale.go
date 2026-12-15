@@ -2,7 +2,7 @@
 // @hash sha256:0ce2d55e5d85d9b3
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo/i18n@1.0.0-beta.13
-// @ref default config.store sha256:b49642aa028d360a
+// @ref default config.store sha256:add1bd0d0a6c1212
 // Thread-safe active locale resolver mapping system/BCP-47 language tags to Mygopia's 7 locale catalogs.
 
 package app

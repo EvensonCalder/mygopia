@@ -1,21 +1,23 @@
 // @scope.file app.view_tasks_repo_settings
-// @hash sha256:a8e4328b661f3948
+// @hash sha256:1f307c70f66f947a
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
-// @ref default config.store sha256:b49642aa028d360a
+// @ref default config.store sha256:add1bd0d0a6c1212
 // @ref default index.engine sha256:1aea8ec7725d31ae
 // @ref default kopia.cli sha256:f11fd6c9a799ad7e
 // @ref default kopia.client sha256:c1253141ff6ec455
-// @ref default kopia.manager sha256:332d271a00525eae
+// @ref default kopia.manager sha256:5cc7c33b888cc501
 // @ref default kopia.types sha256:06dd81559d688041
-// @ref default app.cache sha256:84ffef12e3e720ef
-// @ref default app.core sha256:55ea1ae480db3c52
+// @ref default app.cache sha256:9eb1dbc332e75599
+// @ref default app.fda_darwin sha256:ed322570bf45fcfc
+// @ref default app.fda_other sha256:4d634706dad1b06e
+// @ref default app.core sha256:76e1f16f75ab6809
 // @ref default app.locale sha256:0ce2d55e5d85d9b3
-// @ref default app.signals sha256:049977b3c317000e
+// @ref default app.signals sha256:80985690505a8503
 // @ref default app.theme sha256:4dcb782a392be18d
 // @ref default app.view_connect sha256:09aab3e63b0eb131
-// @ref default app.view_diff sha256:1309e5903eae4ed5
+// @ref default app.view_diff sha256:ba494c208a5ff0aa
 // Tasks/logs inspector, repository settings (format, bandwidth, maintenance, notifications), and app preferences view.
 
 package app
@@ -1201,6 +1203,30 @@ func (a *App) renderSettingsView() {
 				ui.Checkbox(showMenuBarSig, trayLabel)
 				ui.Checkbox(closeToTraySig, locales.KeepRunningInBackgroundWhenWindowCloses())
 				ui.Checkbox(notifySig, locales.ShowDesktopNotificationsForKopiaEvents())
+				if runtime.GOOS == "darwin" {
+					ui.Box().Style(s.Height(1), s.Background(p.border), s.NoShrink(true))
+					ui.Row().Style(s.Align(s.Center), s.Wrap(true), s.Gap(8)).Children(func() {
+						ui.Text(locales.FullDiskAccess()).Style(s.FontSize(13), s.FontWeight(500))
+						ui.Dynamic(func() {
+							if a.fdaGrantedSig.Get() {
+								statusPill(locales.FdaGranted(), s.Palette.Success, p.successSoft)
+							} else {
+								statusPill(locales.FdaNotGranted(), s.Palette.Warning, p.warningSoft)
+							}
+						})
+						ui.Spacer()
+						compactButton(locales.RecheckPermission()).OnClick(func() {
+							granted := checkFullDiskAccess()
+							a.fdaGrantedSig.Set(granted)
+							if granted {
+								a.toast(locales.FullDiskAccess()+": "+locales.FdaGranted(), false)
+							}
+						})
+						compactPrimaryButton(locales.OpenSystemSettings()).OnClick(func() {
+							openFullDiskAccessSettings()
+						})
+					})
+				}
 			})
 
 			// Index & Cache

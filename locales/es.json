@@ -529,5 +529,12 @@
   "retryConnection": "Reintentar conexión",
   "itemsPerPage": "{count, number, ::group-off} / pág.",
   "pageNumberPlaceholder": "Pág.",
-  "goToPage": "Ir"
+  "goToPage": "Ir",
+  "fullDiskAccess": "Acceso total al disco",
+  "fdaGranted": "Concedido",
+  "fdaNotGranted": "No concedido",
+  "fdaBannerMessage": "No se ha concedido el Acceso total al disco en macOS: las copias de carpetas protegidas (Escritorio, Documentos, Mail, etc.) pueden bloquearse.",
+  "openSystemSettings": "Abrir Ajustes del Sistema",
+  "recheckPermission": "Comprobar de nuevo",
+  "dontAskAgain": "No volver a preguntar"
 }

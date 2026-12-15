@@ -1774,10 +1774,10 @@ func TestAllSubtabsModalsAndInteractiveFlows(t *testing.T) {
 		t.Fatalf("storageBackendSummary(server) = (%q, %q), want (\"Kopia Server\", \"https://kopia.example.me:443\")", title, sub)
 	}
 
-	// 9. Disk repo state cache round-trip: reloads sanitized Status (Connected forced false) + Sources for instant non-blocking startup
+	// 9. Disk repo state & snapshot cache round-trip: reloads sanitized Status (Connected forced false) + Sources + Snapshots for instant 0ms startup
 	cacheDir := t.TempDir()
 	cachePath := filepath.Join(cacheDir, "repo_state_cache.json")
-	cacheSeed := `{"r-srv":{"status":{"connected":true,"apiServerURL":"https://kopia.example.me:443"},"sources":{"localUsername":"alex","localHost":"mac","sources":[{"source":{"userName":"alex","host":"mac","path":"/Users/alex/Documents"},"status":"IDLE"}]}}}`
+	cacheSeed := `{"r-srv":{"status":{"connected":true,"apiServerURL":"https://kopia.example.me:443"},"sources":{"localUsername":"alex","localHost":"mac","sources":[{"source":{"userName":"alex","host":"mac","path":"/Users/alex/Documents"},"status":"IDLE"}]},"snapshots":{"alex@mac:/Users/alex/Documents":[{"id":"snap-disk-1","rootID":"kroot-1","startTime":"2026-12-15T10:00:00Z"}]}}}`
 	if err := os.WriteFile(cachePath, []byte(cacheSeed), 0o600); err != nil {
 		t.Fatalf("write disk repo cache fixture: %v", err)
 	}
@@ -1795,5 +1795,19 @@ func TestAllSubtabsModalsAndInteractiveFlows(t *testing.T) {
 	loaded, ok := aCached.lookupDiskRepoState("r-srv")
 	if !ok || loaded.Status == nil || loaded.Status.Connected || loaded.Status.APIServerURL != "https://kopia.example.me:443" || loaded.Sources == nil || len(loaded.Sources.Sources) != 1 {
 		t.Fatalf("expected sanitized disk repo cache with Connected=false and 1 source, got ok=%v state=%+v", ok, loaded)
+	}
+	if cachedSnaps, okSnap := aCached.lookupCachedSnapshots("r-srv", "alex@mac:/Users/alex/Documents", true); !okSnap || len(cachedSnaps) != 1 || cachedSnaps[0].ID != "snap-disk-1" {
+		t.Fatalf("expected disk snapshot cache hydration on startup, got ok=%v snaps=%+v", okSnap, cachedSnaps)
+	}
+
+	// 10. Internal Repository/Open lifecycle tasks must NOT inflate ActiveTaskCount
+	taskState := kopia.RepoSnapshotState{
+		Tasks: []kopia.TaskInfo{
+			{ID: "t-open", Kind: "Repository", Description: "Open", Status: "RUNNING"},
+			{ID: "t-snap", Kind: "Snapshot", Description: "/Users/alex/Documents", Status: "RUNNING"},
+		},
+	}
+	if got := taskState.ActiveTaskCount(); got != 1 {
+		t.Fatalf("ActiveTaskCount with Repository/Open + Snapshot = %d, want 1", got)
 	}
 }

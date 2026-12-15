@@ -3,17 +3,17 @@
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
-// @ref default config.store sha256:b49642aa028d360a
+// @ref default config.store sha256:add1bd0d0a6c1212
 // @ref default index.engine sha256:1aea8ec7725d31ae
 // @ref default index.search sha256:dee0e6b0225186a9
-// @ref default kopia.manager sha256:332d271a00525eae
+// @ref default kopia.manager sha256:5cc7c33b888cc501
 // @ref default kopia.types sha256:06dd81559d688041
-// @ref default app.core sha256:55ea1ae480db3c52
+// @ref default app.core sha256:76e1f16f75ab6809
 // @ref default app.icons sha256:639721f195807998
-// @ref default app.signals sha256:049977b3c317000e
+// @ref default app.signals sha256:80985690505a8503
 // @ref default app.theme sha256:4dcb782a392be18d
-// @ref default app.view_diff sha256:1309e5903eae4ed5
-// @ref default app.view_snapshots sha256:7696015c3d320395
+// @ref default app.view_diff sha256:ba494c208a5ff0aa
+// @ref default app.view_snapshots sha256:1ea6208991e5b279
 // Cross-repository file/folder version search view with version history inspection and one-click restore.
 
 package app

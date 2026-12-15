@@ -6396,3 +6396,87 @@ func GoToPage() string {
 func (msgs Messages) GoToPage() string {
 	return Catalog.Format(msgs.locale, "goToPage", nil)
 }
+
+// FullDiskAccess says "Full Disk Access"
+// in the language the app shows.
+func FullDiskAccess() string {
+	return i18n.Say(func(l string) string { return In(l).FullDiskAccess() })
+}
+
+// FullDiskAccess says "Full Disk Access"
+// in the language of msgs.
+func (msgs Messages) FullDiskAccess() string {
+	return Catalog.Format(msgs.locale, "fullDiskAccess", nil)
+}
+
+// FdaGranted says "Granted"
+// in the language the app shows.
+func FdaGranted() string {
+	return i18n.Say(func(l string) string { return In(l).FdaGranted() })
+}
+
+// FdaGranted says "Granted"
+// in the language of msgs.
+func (msgs Messages) FdaGranted() string {
+	return Catalog.Format(msgs.locale, "fdaGranted", nil)
+}
+
+// FdaNotGranted says "Not Granted"
+// in the language the app shows.
+func FdaNotGranted() string {
+	return i18n.Say(func(l string) string { return In(l).FdaNotGranted() })
+}
+
+// FdaNotGranted says "Not Granted"
+// in the language of msgs.
+func (msgs Messages) FdaNotGranted() string {
+	return Catalog.Format(msgs.locale, "fdaNotGranted", nil)
+}
+
+// FdaBannerMessage says "macOS Full Disk Access is not granted — backing up protected folders (Desktop, Documents, Mail, etc.) may be blocke…"
+// in the language the app shows.
+func FdaBannerMessage() string {
+	return i18n.Say(func(l string) string { return In(l).FdaBannerMessage() })
+}
+
+// FdaBannerMessage says "macOS Full Disk Access is not granted — backing up protected folders (Desktop, Documents, Mail, etc.) may be blocke…"
+// in the language of msgs.
+func (msgs Messages) FdaBannerMessage() string {
+	return Catalog.Format(msgs.locale, "fdaBannerMessage", nil)
+}
+
+// OpenSystemSettings says "Open System Settings"
+// in the language the app shows.
+func OpenSystemSettings() string {
+	return i18n.Say(func(l string) string { return In(l).OpenSystemSettings() })
+}
+
+// OpenSystemSettings says "Open System Settings"
+// in the language of msgs.
+func (msgs Messages) OpenSystemSettings() string {
+	return Catalog.Format(msgs.locale, "openSystemSettings", nil)
+}
+
+// RecheckPermission says "Re-check"
+// in the language the app shows.
+func RecheckPermission() string {
+	return i18n.Say(func(l string) string { return In(l).RecheckPermission() })
+}
+
+// RecheckPermission says "Re-check"
+// in the language of msgs.
+func (msgs Messages) RecheckPermission() string {
+	return Catalog.Format(msgs.locale, "recheckPermission", nil)
+}
+
+// DontAskAgain says "Don't ask again"
+// in the language the app shows.
+func DontAskAgain() string {
+	return i18n.Say(func(l string) string { return In(l).DontAskAgain() })
+}
+
+// DontAskAgain says "Don't ask again"
+// in the language of msgs.
+func (msgs Messages) DontAskAgain() string {
+	return Catalog.Format(msgs.locale, "dontAskAgain", nil)
+}

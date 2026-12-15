@@ -1,7 +1,7 @@
 // @scope.file kopia.manager
-// @hash sha256:332d271a00525eae
+// @hash sha256:5cc7c33b888cc501
 // @implements spec.kopia_engine sha256:44f993b3db7e5386
-// @ref default config.store sha256:b49642aa028d360a
+// @ref default config.store sha256:add1bd0d0a6c1212
 // @ref default kopia.cli sha256:f11fd6c9a799ad7e
 // @ref default kopia.client sha256:c1253141ff6ec455
 // @ref default kopia.server sha256:283407c82903e997
@@ -48,10 +48,20 @@ func (st RepoSnapshotState) Connected() bool {
 	return st.Status != nil && st.Status.Connected
 }
 
+func isInternalLifecycleTask(t TaskInfo) bool {
+	if !strings.EqualFold(t.Kind, "Repository") {
+		return false
+	}
+	desc := strings.TrimSpace(t.Description)
+	return strings.EqualFold(desc, "Open") ||
+		strings.EqualFold(desc, "Connect") ||
+		strings.EqualFold(desc, "Disconnect")
+}
+
 func (st RepoSnapshotState) ActiveTaskCount() int {
 	n := 0
 	for _, t := range st.Tasks {
-		if t.IsRunning() {
+		if t.IsRunning() && !isInternalLifecycleTask(t) {
 			n++
 		}
 	}

@@ -529,5 +529,12 @@
   "retryConnection": "再試行",
   "itemsPerPage": "{count, number, ::group-off} 件/頁",
   "pageNumberPlaceholder": "ページ",
-  "goToPage": "移動"
+  "goToPage": "移動",
+  "fullDiskAccess": "フルディスクアクセス",
+  "fdaGranted": "許可済み",
+  "fdaNotGranted": "未許可",
+  "fdaBannerMessage": "macOS の「フルディスクアクセス」が許可されていないため、デスクトップ・書類・メールなどの保護フォルダのバックアップが制限される場合があります。",
+  "openSystemSettings": "システム設定を開く",
+  "recheckPermission": "再確認",
+  "dontAskAgain": "今後表示しない"
 }

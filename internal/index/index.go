@@ -2,7 +2,7 @@
 // @hash sha256:1aea8ec7725d31ae
 // @implements spec.dag_index sha256:c155f3ed2269ad94
 // @ref default github.com/hashicorp/golang-lru/v2@2.0.7
-// @ref default config.store sha256:b49642aa028d360a
+// @ref default config.store sha256:add1bd0d0a6c1212
 // @ref default index.store sha256:a2c92662d97f482b
 // @ref default kopia.client sha256:c1253141ff6ec455
 // @ref default kopia.types sha256:06dd81559d688041

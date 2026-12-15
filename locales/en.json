@@ -529,5 +529,12 @@
   "retryConnection": "Retry Connection",
   "itemsPerPage": "{count, number, ::group-off} / page",
   "pageNumberPlaceholder": "Page",
-  "goToPage": "Go"
+  "goToPage": "Go",
+  "fullDiskAccess": "Full Disk Access",
+  "fdaGranted": "Granted",
+  "fdaNotGranted": "Not Granted",
+  "fdaBannerMessage": "macOS Full Disk Access is not granted — backing up protected folders (Desktop, Documents, Mail, etc.) may be blocked or prompt repeatedly.",
+  "openSystemSettings": "Open System Settings",
+  "recheckPermission": "Re-check",
+  "dontAskAgain": "Don't ask again"
 }

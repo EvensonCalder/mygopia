@@ -529,5 +529,12 @@
   "retryConnection": "重試連線",
   "itemsPerPage": "{count, number, ::group-off} 項/頁",
   "pageNumberPlaceholder": "頁碼",
-  "goToPage": "跳轉"
+  "goToPage": "跳轉",
+  "fullDiskAccess": "完全磁碟取用權",
+  "fdaGranted": "已授權",
+  "fdaNotGranted": "未授權",
+  "fdaBannerMessage": "尚未獲得 macOS「完全磁碟取用權」，備份桌面、文件、郵件等受保護目錄時可能遭系統攔截或反覆彈窗。",
+  "openSystemSettings": "開啟系統設定",
+  "recheckPermission": "重新偵測",
+  "dontAskAgain": "不再提示"
 }

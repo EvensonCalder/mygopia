@@ -529,5 +529,12 @@
   "retryConnection": "Erneut versuchen",
   "itemsPerPage": "{count, number, ::group-off} / Seite",
   "pageNumberPlaceholder": "Seite",
-  "goToPage": "Los"
+  "goToPage": "Los",
+  "fullDiskAccess": "Festplattenvollzugriff",
+  "fdaGranted": "Erteilt",
+  "fdaNotGranted": "Nicht erteilt",
+  "fdaBannerMessage": "macOS-Festplattenvollzugriff ist nicht erteilt — das Sichern geschützter Ordner (Schreibtisch, Dokumente, Mail usw.) kann blockiert werden.",
+  "openSystemSettings": "Systemeinstellungen öffnen",
+  "recheckPermission": "Erneut prüfen",
+  "dontAskAgain": "Nicht mehr fragen"
 }

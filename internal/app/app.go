@@ -1,26 +1,28 @@
 // @scope.file app.core
-// @hash sha256:55ea1ae480db3c52
+// @hash sha256:76e1f16f75ab6809
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
 // @ref default golang.org/x/sync@0.25.0
-// @ref default config.store sha256:b49642aa028d360a
+// @ref default config.store sha256:add1bd0d0a6c1212
 // @ref default index.engine sha256:1aea8ec7725d31ae
 // @ref default kopia.client sha256:c1253141ff6ec455
-// @ref default kopia.manager sha256:332d271a00525eae
+// @ref default kopia.manager sha256:5cc7c33b888cc501
 // @ref default kopia.types sha256:06dd81559d688041
-// @ref default app.cache sha256:84ffef12e3e720ef
+// @ref default app.cache sha256:9eb1dbc332e75599
+// @ref default app.fda_darwin sha256:ed322570bf45fcfc
+// @ref default app.fda_other sha256:4d634706dad1b06e
 // @ref default app.icons sha256:639721f195807998
 // @ref default app.locale sha256:0ce2d55e5d85d9b3
-// @ref default app.signals sha256:049977b3c317000e
+// @ref default app.signals sha256:80985690505a8503
 // @ref default app.theme sha256:4dcb782a392be18d
 // @ref default app.view_backups sha256:8eb3e2d53a0e5e1b
 // @ref default app.view_connect sha256:09aab3e63b0eb131
-// @ref default app.view_diff sha256:1309e5903eae4ed5
+// @ref default app.view_diff sha256:ba494c208a5ff0aa
 // @ref default app.view_policies sha256:a1508ddf3101c100
 // @ref default app.view_search sha256:ce9aefb500a4869a
-// @ref default app.view_snapshots sha256:7696015c3d320395
-// @ref default app.view_tasks_repo_settings sha256:a8e4328b661f3948
+// @ref default app.view_snapshots sha256:1ea6208991e5b279
+// @ref default app.view_tasks_repo_settings sha256:1f307c70f66f947a
 // Root retained signal-driven desktop application controller, window/tray lifecycle, and two-phase repository refresh.
 
 package app
@@ -378,6 +380,9 @@ func New(opts Options) *App {
 	a.initConnectForm()
 	a.syncSettingsDraft()
 	a.loadDiskRepoStateCache()
+	if !opts.DisableServers && runtime.GOOS == "darwin" {
+		a.fdaGrantedSig.Set(checkFullDiskAccess())
+	}
 
 	a.indexer = index.NewEngine(opts.CacheDir, func() {
 		a.uiUpdate(func() {
@@ -1163,6 +1168,7 @@ func (a *App) preloadFirstSourceDefaults(ctx context.Context, repoID string, cli
 		}
 		if a.snapSourceStr == "" {
 			a.snapSourceStr = firstSrcStr
+			a.snapSourceSig.Set(firstSrcStr)
 		}
 		if len(a.snapshots) == 0 && a.snapSourceStr == firstSrcStr {
 			if a.snapShowIdentical {
@@ -1172,11 +1178,14 @@ func (a *App) preloadFirstSourceDefaults(ctx context.Context, repoID string, cli
 			}
 			if len(a.snapshots) > 0 {
 				a.selectedSnapIdx = 0
+				a.selectedSnapIDSig.Set(a.snapshots[0].ID)
 				a.openSnapshotRoot(a.snapshots[0])
 			}
+			bumpSig(a.snapDataRevSig)
 		}
 		if a.diffSourceStr == "" {
 			a.diffSourceStr = firstSrcStr
+			a.diffSourceSig.Set(firstSrcStr)
 		}
 		if len(a.diffSnapshots) == 0 && a.diffSourceStr == firstSrcStr {
 			a.diffSnapshots = slices.Clone(snaps)
@@ -1184,8 +1193,17 @@ func (a *App) preloadFirstSourceDefaults(ctx context.Context, repoID string, cli
 				a.ensureDefaultDiffPair()
 				a.runSnapshotDiffAsync()
 			}
+			bumpSig(a.diffDataRevSig)
 		}
 	})
+
+	// Silently warm remaining sources (up to 6) into memory + disk cache so switching sources is 0ms instant.
+	for i := 1; i < len(sources) && i < 6; i++ {
+		if ctx.Err() != nil {
+			return
+		}
+		_, _ = a.fetchSnapshotsCoalesced(ctx, repoID, sources[i].Source, true)
+	}
 }
 
 // activeRefreshStatus reports whether any >=0.3s estimated slow operation is running in the current repo,
@@ -2063,6 +2081,41 @@ func (a *App) renderRouteBody() {
 	})
 
 	ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0)).Children(func() {
+		// Non-intrusive macOS Full Disk Access guidance strip (only when missing and not dismissed)
+		if runtime.GOOS == "darwin" {
+			ui.Show(func() bool {
+				return !a.fdaGrantedSig.Get() && !a.fdaDismissedSig.Get()
+			}, func() {
+				p := paletteOf()
+				ui.Row().Key("fda-banner").Style(
+					style.Align(style.Center), style.Wrap(true), style.Gap(8),
+					style.Padding(7, 16), style.Background(p.warningSoft),
+					style.NoShrink(true),
+				).Children(func() {
+					ui.Icon(iconRepo).Style(style.FontSize(13.5), style.TextColor(style.Palette.Warning), style.NoShrink(true))
+					ui.Text(locales.FdaBannerMessage()).Style(style.FontSize(12), style.TextColor(p.text), style.Grow(1), style.MinWidth(220))
+					ui.Row().Style(style.Align(style.Center), style.Gap(6), style.NoShrink(true)).Children(func() {
+						compactPrimaryButton(locales.OpenSystemSettings()).OnClick(func() {
+							openFullDiskAccessSettings()
+						})
+						compactButton(locales.RecheckPermission()).OnClick(func() {
+							granted := checkFullDiskAccess()
+							a.fdaGrantedSig.Set(granted)
+							if granted {
+								a.toast(locales.FullDiskAccess()+": "+locales.FdaGranted(), false)
+							}
+						})
+						compactButton(locales.DontAskAgain()).OnClick(func() {
+							a.settings.DismissFDAPrompt = true
+							_ = config.Save(a.userDataDir, a.settings)
+							a.fdaDismissedSig.Set(true)
+						})
+					})
+				})
+				ui.Box().Style(style.Height(1), style.Background(p.border), style.NoShrink(true))
+			})
+		}
+
 		ui.DynamicOn(routeMemo.Get, func(rs routeState) {
 			switch rs.mode {
 			case "settings":

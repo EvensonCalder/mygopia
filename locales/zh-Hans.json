@@ -529,5 +529,12 @@
   "retryConnection": "重试连接",
   "itemsPerPage": "{count, number, ::group-off} 条/页",
   "pageNumberPlaceholder": "页码",
-  "goToPage": "跳转"
+  "goToPage": "跳转",
+  "fullDiskAccess": "完全磁盘访问权限",
+  "fdaGranted": "已授权",
+  "fdaNotGranted": "未授权",
+  "fdaBannerMessage": "未获得 macOS「完全磁盘访问权限」，备份桌面、文稿、邮件等受保护目录时可能被系统拦截或反复弹窗。",
+  "openSystemSettings": "前往系统设置",
+  "recheckPermission": "重新检测",
+  "dontAskAgain": "不再提示"
 }

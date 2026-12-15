@@ -2,7 +2,7 @@
 // @hash sha256:4dcb782a392be18d
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
-// @ref default config.store sha256:b49642aa028d360a
+// @ref default config.store sha256:add1bd0d0a6c1212
 // @ref default kopia.types sha256:06dd81559d688041
 // Light/Dark color palettes, DPI-adaptive zoom calculation, and shared reactive UI card/pill helpers.
 

@@ -529,5 +529,12 @@
   "retryConnection": "Réessayer",
   "itemsPerPage": "{count, number, ::group-off} / page",
   "pageNumberPlaceholder": "Page",
-  "goToPage": "Aller"
+  "goToPage": "Aller",
+  "fullDiskAccess": "Accès complet au disque",
+  "fdaGranted": "Accordé",
+  "fdaNotGranted": "Non accordé",
+  "fdaBannerMessage": "L'accès complet au disque macOS n'est pas accordé — la sauvegarde des dossiers protégés (Bureau, Documents, Mail, etc.) peut être bloquée.",
+  "openSystemSettings": "Ouvrir Réglages Système",
+  "recheckPermission": "Revérifier",
+  "dontAskAgain": "Ne plus demander"
 }

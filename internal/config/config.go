@@ -1,5 +1,5 @@
 // @scope.file config.store
-// @hash sha256:b49642aa028d360a
+// @hash sha256:add1bd0d0a6c1212
 // @implements spec.architecture sha256:4ebf85bc431921b3
 // Persistent settings store, Kopia/rclone binary auto-detection, and repository profile discovery.
 
@@ -94,6 +94,7 @@ type Settings struct {
 	ActiveRepoID       string        `json:"activeRepoId,omitempty"`
 	SidebarCustomWidth float32       `json:"sidebarCustomWidth,omitempty"`
 	SidebarCollapsed   bool          `json:"sidebarCollapsed,omitempty"`
+	DismissFDAPrompt   bool          `json:"dismissFdaPrompt,omitempty"`
 	Repositories       []RepoProfile `json:"repositories,omitempty"`
 }
 

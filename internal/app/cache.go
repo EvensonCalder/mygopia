@@ -1,14 +1,14 @@
 // @scope.file app.cache
-// @hash sha256:84ffef12e3e720ef
+// @hash sha256:9eb1dbc332e75599
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default golang.org/x/sync@0.25.0
-// @ref default config.store sha256:b49642aa028d360a
+// @ref default config.store sha256:add1bd0d0a6c1212
 // @ref default index.diff sha256:bffd1e6ac38d6e3a
 // @ref default index.engine sha256:1aea8ec7725d31ae
 // @ref default kopia.client sha256:c1253141ff6ec455
-// @ref default kopia.manager sha256:332d271a00525eae
+// @ref default kopia.manager sha256:5cc7c33b888cc501
 // @ref default kopia.types sha256:06dd81559d688041
-// @ref default app.core sha256:55ea1ae480db3c52
+// @ref default app.core sha256:76e1f16f75ab6809
 // Coalesced singleflight RPC loaders, multi-source snapshot/policy hot caches, upfront >=0.3s cost estimation, and 60fps memoization.
 
 package app
@@ -27,8 +27,9 @@ import (
 )
 
 const (
-	maxCachedSourceLists  = 128
-	slowOpThresholdMicros = 300_000 // 0.3s a-priori threshold separating fast vs slow UI operations
+	maxCachedSourceLists      = 128
+	maxDiskCachedSnapsPerSrc  = 500
+	slowOpThresholdMicros     = 300_000 // 0.3s a-priori threshold separating fast vs slow UI operations
 )
 
 type snapCacheKey struct {
@@ -90,6 +91,28 @@ func (a *App) putCachedSnapshots(repoID, sourceStr string, includeIdentical bool
 		sourceStr:        sourceStr,
 		includeIdentical: includeIdentical,
 	}] = cloned
+
+	// Mirror into persistent disk repo cache so next startup renders Snapshots & Diff in 0ms without waiting on network.
+	if len(cloned) > 0 {
+		if a.diskRepoStates == nil {
+			a.diskRepoStates = make(map[string]cachedRepoState, 4)
+		}
+		entry := a.diskRepoStates[repoID]
+		if entry.Snapshots == nil {
+			entry.Snapshots = make(map[string][]*kopia.Snapshot, 4)
+		}
+		if includeIdentical || len(entry.Snapshots[sourceStr]) == 0 {
+			capped := cloned
+			if len(capped) > maxDiskCachedSnapsPerSrc {
+				capped = slices.Clone(capped[:maxDiskCachedSnapsPerSrc])
+			}
+			entry.Snapshots[sourceStr] = capped
+			a.diskRepoStates[repoID] = entry
+			a.cacheMu.Unlock()
+			a.flushDiskRepoStateCacheAsync()
+			return
+		}
+	}
 	a.cacheMu.Unlock()
 }
 
@@ -485,13 +508,14 @@ func (a *App) estimateSnapDiffSlow(prof config.RepoProfile, st kopia.RepoSnapsho
 	return estMicros >= slowOpThresholdMicros
 }
 
-// cachedRepoState stores sanitized, secret-free repository metadata on disk so subsequent startups
-// render last-known sources and metrics immediately (dimmed while live connection completes)
-// instead of blocking the entire window behind a connecting overlay.
+// cachedRepoState stores sanitized, secret-free repository metadata and recent snapshot lists on disk
+// so subsequent startups render last-known sources, metrics, Snapshots, and Diff immediately
+// instead of blocking behind a connecting overlay or "Loading snapshots…" spinner.
 type cachedRepoState struct {
-	Status       *kopia.StatusResponse  `json:"status,omitempty"`
-	Sources      *kopia.SourcesResponse `json:"sources,omitempty"`
-	ContentStats *kopia.ContentStats    `json:"contentStats,omitempty"`
+	Status       *kopia.StatusResponse        `json:"status,omitempty"`
+	Sources      *kopia.SourcesResponse       `json:"sources,omitempty"`
+	ContentStats *kopia.ContentStats          `json:"contentStats,omitempty"`
+	Snapshots    map[string][]*kopia.Snapshot `json:"snapshots,omitempty"`
 }
 
 func (a *App) repoStateCachePath() string {
@@ -518,6 +542,10 @@ func (a *App) loadDiskRepoStateCache() {
 	if err := json.Unmarshal(raw, &parsed); err != nil || len(parsed) == 0 {
 		return
 	}
+	a.cacheMu.Lock()
+	if a.snapListCache == nil {
+		a.snapListCache = make(map[snapCacheKey][]*kopia.Snapshot, 16)
+	}
 	for id, st := range parsed {
 		if st.Status != nil {
 			cp := *st.Status
@@ -525,8 +553,17 @@ func (a *App) loadDiskRepoStateCache() {
 			st.Status = &cp
 			parsed[id] = st
 		}
+		for srcStr, snaps := range st.Snapshots {
+			if srcStr == "" || len(snaps) == 0 {
+				continue
+			}
+			a.snapListCache[snapCacheKey{
+				repoID:           id,
+				sourceStr:        srcStr,
+				includeIdentical: true,
+			}] = slices.Clone(snaps)
+		}
 	}
-	a.cacheMu.Lock()
 	a.diskRepoStates = parsed
 	a.cacheMu.Unlock()
 }
@@ -548,12 +585,7 @@ func (a *App) persistConnectedRepoStatesAsync() {
 	if a.manager == nil {
 		return
 	}
-	path := a.repoStateCachePath()
-	if path == "" {
-		return
-	}
 	repos := slices.Clone(a.settings.Repositories)
-	snapshot := make(map[string]cachedRepoState, len(repos))
 	updated := false
 
 	a.cacheMu.Lock()
@@ -566,32 +598,41 @@ func (a *App) persistConnectedRepoStatesAsync() {
 		}
 		st, ok := a.manager.State(r.ID)
 		if !ok || !st.Connected() || st.Status == nil {
-			if prev, had := a.diskRepoStates[r.ID]; had {
-				snapshot[r.ID] = prev
-			}
 			continue
 		}
 		statusCopy := *st.Status
 		statusCopy.Connected = false
-		next := cachedRepoState{
+		prev := a.diskRepoStates[r.ID]
+		a.diskRepoStates[r.ID] = cachedRepoState{
 			Status:       &statusCopy,
 			Sources:      st.Sources,
 			ContentStats: st.ContentStats,
+			Snapshots:    prev.Snapshots,
 		}
-		a.diskRepoStates[r.ID] = next
-		snapshot[r.ID] = next
 		updated = true
 	}
 	a.cacheMu.Unlock()
 
-	if !updated || len(snapshot) == 0 {
-		return
+	if updated {
+		a.flushDiskRepoStateCacheAsync()
 	}
-	raw, err := json.Marshal(snapshot)
-	if err != nil {
+}
+
+func (a *App) flushDiskRepoStateCacheAsync() {
+	path := a.repoStateCachePath()
+	if path == "" {
 		return
 	}
 	a.cacheMu.Lock()
+	if len(a.diskRepoStates) == 0 {
+		a.cacheMu.Unlock()
+		return
+	}
+	raw, err := json.Marshal(a.diskRepoStates)
+	if err != nil {
+		a.cacheMu.Unlock()
+		return
+	}
 	if string(raw) == a.lastDiskRepoCacheJSON {
 		a.cacheMu.Unlock()
 		return

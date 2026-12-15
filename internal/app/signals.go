@@ -1,9 +1,9 @@
 // @scope.file app.signals
-// @hash sha256:049977b3c317000e
+// @hash sha256:80985690505a8503
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
-// @ref default app.core sha256:55ea1ae480db3c52
+// @ref default app.core sha256:76e1f16f75ab6809
 // @ref default app.locale sha256:0ce2d55e5d85d9b3
 // Reactive MyGo 1.0 signal registry, change-only watch helpers, form field bindings, and async file/directory pickers.
 
@@ -38,6 +38,8 @@ type appSignals struct {
 	sidebarLiveWidthSig *ui.Signal[float32]
 	refreshRevSig       *ui.Signal[uint64]
 	toastSig            *ui.Signal[toastEvent]
+	fdaGrantedSig       *ui.Signal[bool]
+	fdaDismissedSig     *ui.Signal[bool]
 	toastSeq            uint64
 
 	// Modals
@@ -152,6 +154,8 @@ func (a *App) initSignals() {
 	a.sidebarLiveWidthSig = ui.NewSignal(initSidebarW)
 	a.refreshRevSig = ui.NewSignal(uint64(0))
 	a.toastSig = ui.NewSignal(toastEvent{})
+	a.fdaGrantedSig = ui.NewSignal(true)
+	a.fdaDismissedSig = ui.NewSignal(a.settings.DismissFDAPrompt)
 
 	a.connectModalOpenSig = ui.NewSignal(false)
 	a.connectRevSig = ui.NewSignal(uint64(0))

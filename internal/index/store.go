@@ -3,7 +3,7 @@
 // @implements spec.dag_index sha256:c155f3ed2269ad94
 // @ref default go.etcd.io/bbolt@1.5.0
 // @ref default github.com/klauspost/compress@1.20.4
-// @ref default config.store sha256:b49642aa028d360a
+// @ref default config.store sha256:add1bd0d0a6c1212
 // @ref default index.engine sha256:1aea8ec7725d31ae
 // @ref default kopia.types sha256:06dd81559d688041
 // Bounded mmap B+Tree (`bbolt`) + S2-compressed binary store with idle auto-unmap and disk budget eviction.
