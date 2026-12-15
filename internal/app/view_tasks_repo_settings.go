@@ -10,7 +10,7 @@
 // @ref default kopia.manager sha256:8e9544af3ec965fd
 // @ref default kopia.types sha256:06dd81559d688041
 // @ref default app.cache sha256:071637d041aabb5a
-// @ref default app.command_palette sha256:0b3928f681c87427
+// @ref default app.command_palette sha256:7d534c06ad92fdd9
 // @ref default app.fda_darwin sha256:ed322570bf45fcfc
 // @ref default app.fda_other sha256:4d634706dad1b06e
 // @ref default app.core sha256:e985560c484d1728

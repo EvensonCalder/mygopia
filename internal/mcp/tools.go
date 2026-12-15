@@ -1,7 +1,7 @@
 // @scope.file mcp.tools
 // @hash sha256:9ebebb628346a7f1
 // @implements spec.architecture sha256:4ebf85bc431921b3
-// @ref default service.ipc sha256:f357927c16d1dbc3
+// @ref default service.ipc sha256:2b147934392b9c5f
 // @ref default service.types sha256:0eb9d36f6e74d335
 // MCP tool definitions, JSON schemas, read-only annotations, and confirmation safety guidance.
 

@@ -1726,6 +1726,18 @@ func TestAllSubtabsModalsAndInteractiveFlows(t *testing.T) {
 		t.Fatalf("expected fuzzy query 'Offsite' to match repo switcher, got: %v", tt.Texts())
 	}
 	a.cmdPalette.Open.Set(false)
+
+	// Verify Cmd+K "Toggle Light / Dark Appearance" actually flips settings.Theme, settingsThemeSeg, and themeModeSig
+	prevTheme := a.settings.Theme
+	a.executePaletteCommand("act:toggle-theme")
+	tt.Frame()
+	if a.settings.Theme == prevTheme || a.themeModeSig.Peek() != a.settings.Theme {
+		t.Fatalf("expected act:toggle-theme to flip theme from %q, got settings=%q sig=%q", prevTheme, a.settings.Theme, a.themeModeSig.Peek())
+	}
+	// Toggle back so dark screenshot stays dark
+	a.executePaletteCommand("act:toggle-theme")
+	tt.Frame()
+
 	a.switchNavTo(navSettings)
 	tt.Frame()
 

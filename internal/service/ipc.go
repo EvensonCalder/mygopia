@@ -1,7 +1,7 @@
 // @scope.file service.ipc
-// @hash sha256:f357927c16d1dbc3
+// @hash sha256:2b147934392b9c5f
 // @implements spec.architecture sha256:4ebf85bc431921b3
-// @ref default service.core sha256:e4b047b10874154b
+// @ref default service.core sha256:4d4e1a14018c941f
 // @ref default service.ipc_unix sha256:0fe2f0cd09da7ee2
 // @ref default service.ipc_windows sha256:ba2ce0c2684f216c
 // Single-user local JSON-RPC IPC server, client, and automatic GUI-first / headless-fallback connector.
@@ -167,11 +167,12 @@ func readBoundedLine(r *bufio.Reader, limit int) ([]byte, error) {
 
 // IPCClient talks to a running GUI IPCServer.
 type IPCClient struct {
-	mu     sync.Mutex
-	conn   net.Conn
-	reader *bufio.Reader
-	token  string
-	nextID atomic.Int64
+	mu          sync.Mutex
+	userDataDir string
+	conn        net.Conn
+	reader      *bufio.Reader
+	token       string
+	nextID      atomic.Int64
 }
 
 // DialIPC connects to a running Mygopia GUI IPC server inside userDataDir/ipc.
@@ -181,9 +182,10 @@ func DialIPC(ctx context.Context, userDataDir string) (*IPCClient, error) {
 		return nil, err
 	}
 	c := &IPCClient{
-		conn:   conn,
-		reader: bufio.NewReaderSize(conn, 64*1024),
-		token:  token,
+		userDataDir: userDataDir,
+		conn:        conn,
+		reader:      bufio.NewReaderSize(conn, 64*1024),
+		token:       token,
 	}
 	var pong map[string]any
 	pctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
@@ -215,6 +217,48 @@ func (c *IPCClient) Call(ctx context.Context, method string, params any, out any
 			return err
 		}
 		rawParams = b
+	}
+
+	err := c.callLocked(ctx, method, rawParams, out)
+	if err != nil && method != "ping" && c.userDataDir != "" && isTransportError(err) {
+		if c.redialLocked(ctx) == nil {
+			err = c.callLocked(ctx, method, rawParams, out)
+		}
+	}
+	return err
+}
+
+func isTransportError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) {
+		return true
+	}
+	var opErr *net.OpError
+	return errors.As(err, &opErr)
+}
+
+func (c *IPCClient) redialLocked(ctx context.Context) error {
+	if c.conn != nil {
+		_ = c.conn.Close()
+		c.conn = nil
+	}
+	dctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	defer cancel()
+	conn, token, err := dialLocalIPC(dctx, c.userDataDir)
+	if err != nil {
+		return err
+	}
+	c.conn = conn
+	c.reader = bufio.NewReaderSize(conn, 64*1024)
+	c.token = token
+	return nil
+}
+
+func (c *IPCClient) callLocked(ctx context.Context, method string, rawParams json.RawMessage, out any) error {
+	if c.conn == nil {
+		return net.ErrClosed
 	}
 	if deadline, ok := ctx.Deadline(); ok {
 		_ = c.conn.SetDeadline(deadline)

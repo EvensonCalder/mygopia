@@ -42,13 +42,14 @@ func TestMCPStdioInitializeToolsResourcesAndReadOnlyGuard(t *testing.T) {
 	})
 
 	input := strings.Join([]string{
-		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}`,
 		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_status","arguments":{}}}`,
 		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"update_settings","arguments":{"theme":"dark"}}}`,
 		`{"jsonrpc":"2.0","id":5,"method":"resources/read","params":{"uri":"mygopia://settings"}}`,
 		`{"jsonrpc":"2.0","id":6,"method":"prompts/get","params":{"name":"safe_restore_workflow","arguments":{"query":"notes.md"}}}`,
+		`{"jsonrpc":"2.0","id":7,"method":"resources/templates/list"}`,
 	}, "\n") + "\n"
 
 	var out bytes.Buffer
@@ -56,13 +57,13 @@ func TestMCPStdioInitializeToolsResourcesAndReadOnlyGuard(t *testing.T) {
 		t.Fatalf("ServeStdio: %v", err)
 	}
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	if len(lines) != 6 {
-		t.Fatalf("expected 6 JSON-RPC responses (notification ignored), got %d:\n%s", len(lines), out.String())
+	if len(lines) != 7 {
+		t.Fatalf("expected 7 JSON-RPC responses (notification ignored), got %d:\n%s", len(lines), out.String())
 	}
 
-	// Verify initialize contains safety confirmation instructions
-	if !strings.Contains(lines[0], "explicit user confirmation") {
-		t.Fatalf("expected safety confirmation policy in initialize instructions, got: %s", lines[0])
+	// Verify initialize negotiates client protocolVersion and contains safety confirmation instructions
+	if !strings.Contains(lines[0], `"protocolVersion":"2024-11-05"`) || !strings.Contains(lines[0], "explicit user confirmation") {
+		t.Fatalf("expected negotiated protocolVersion 2024-11-05 + safety policy in initialize, got: %s", lines[0])
 	}
 	// Verify tools/list exposes both read and write tools
 	if !strings.Contains(lines[2], `"get_status"`) && !strings.Contains(lines[1], `"delete_snapshots"`) {

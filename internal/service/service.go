@@ -1,5 +1,5 @@
 // @scope.file service.core
-// @hash sha256:e4b047b10874154b
+// @hash sha256:4d4e1a14018c941f
 // @implements spec.architecture sha256:4ebf85bc431921b3
 // @ref default config.store sha256:add1bd0d0a6c1212
 // @ref default index.diff sha256:bffd1e6ac38d6e3a
@@ -179,8 +179,13 @@ func (s *Service) Close() error {
 	return nil
 }
 
-// Mode identifies execution mode ("in-process").
-func (s *Service) Mode() string { return "headless" }
+// Mode identifies execution mode ("gui" when attached to the live desktop Manager, "headless" otherwise).
+func (s *Service) Mode() string {
+	if s != nil && !s.ownsManager && s.manager != nil {
+		return "gui"
+	}
+	return "headless"
+}
 
 // Call executes a named RPC method against this Service, decoding rawParams JSON as needed.
 func (s *Service) Call(ctx context.Context, method string, rawParams json.RawMessage) (any, error) {

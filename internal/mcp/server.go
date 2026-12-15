@@ -1,8 +1,8 @@
 // @scope.file mcp.server
-// @hash sha256:758ffbb2f4b7d520
+// @hash sha256:1ccc26584b459235
 // @implements spec.architecture sha256:4ebf85bc431921b3
-// @ref default service.core sha256:e4b047b10874154b
-// @ref default service.ipc sha256:f357927c16d1dbc3
+// @ref default service.core sha256:4d4e1a14018c941f
+// @ref default service.ipc sha256:2b147934392b9c5f
 // @ref default service.types sha256:0eb9d36f6e74d335
 // @ref default mcp.tools sha256:9ebebb628346a7f1
 // Standard JSON-RPC 2.0 stdio MCP server exposing Mygopia tools, resources, and safety prompts.
@@ -119,7 +119,7 @@ func (s *Server) ServeStdio(ctx context.Context, in io.Reader, out io.Writer) er
 			continue
 		}
 		// Notifications have no ID and expect no response.
-		if len(req.ID) == 0 || string(req.ID) == "null" {
+		if len(req.ID) == 0 || strings.TrimSpace(string(req.ID)) == "null" {
 			continue
 		}
 		resp := s.handleRequest(ctx, req)
@@ -146,14 +146,28 @@ func readLineBounded(r *bufio.Reader, limit int) ([]byte, error) {
 	}
 }
 
+func negotiateProtocolVersion(rawParams json.RawMessage) string {
+	var p struct {
+		ProtocolVersion string `json:"protocolVersion"`
+	}
+	if len(rawParams) > 0 && json.Unmarshal(rawParams, &p) == nil {
+		switch strings.TrimSpace(p.ProtocolVersion) {
+		case "2024-10-07", "2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25":
+			return strings.TrimSpace(p.ProtocolVersion)
+		}
+	}
+	return protocolVersion
+}
+
 func (s *Server) handleRequest(ctx context.Context, req rpcRequest) rpcResponse {
 	switch req.Method {
 	case "initialize":
+		negotiated := negotiateProtocolVersion(req.Params)
 		return rpcResponse{
 			JSONRPC: "2.0",
 			ID:      req.ID,
 			Result: map[string]any{
-				"protocolVersion": protocolVersion,
+				"protocolVersion": negotiated,
 				"capabilities": map[string]any{
 					"tools":     map[string]any{},
 					"resources": map[string]any{},
@@ -168,6 +182,10 @@ func (s *Server) handleRequest(ctx context.Context, req rpcRequest) rpcResponse 
 		}
 	case "ping":
 		return rpcResponse{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{}}
+	case "logging/setLevel":
+		return rpcResponse{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{}}
+	case "resources/templates/list":
+		return rpcResponse{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{"resourceTemplates": []any{}}}
 	case "tools/list":
 		list := make([]map[string]any, 0, len(s.tools))
 		for _, t := range s.tools {

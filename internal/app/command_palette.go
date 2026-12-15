@@ -1,5 +1,5 @@
 // @scope.file app.command_palette
-// @hash sha256:0b3928f681c87427
+// @hash sha256:7d534c06ad92fdd9
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
@@ -187,12 +187,15 @@ func (a *App) executePaletteCommand(id string) {
 		}
 		a.toast(locales.CopiedToClipboard(), false)
 	case id == "act:toggle-theme":
-		next := config.ThemeDark
-		if a.settings.Theme == config.ThemeDark || (a.settings.Theme == config.ThemeSystem && mygo.Theme.IsDark()) {
-			next = config.ThemeLight
+		currentlyDark := a.settings.Theme == config.ThemeDark ||
+			(a.settings.Theme == config.ThemeSystem && mygo.Theme.IsDark())
+		if currentlyDark {
+			a.settings.Theme = config.ThemeLight
+			a.settingsThemeSeg = 1
+		} else {
+			a.settings.Theme = config.ThemeDark
+			a.settingsThemeSeg = 2
 		}
-		a.settings.Theme = next
-		_ = config.Save(a.userDataDir, a.settings)
 		a.applyAppearanceImmediately()
 		bumpSig(a.settingsRevSig)
 	case id == "act:toggle-sidebar":
