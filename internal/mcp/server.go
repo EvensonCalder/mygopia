@@ -2,7 +2,7 @@
 // @hash sha256:1ccc26584b459235
 // @implements spec.architecture sha256:4ebf85bc431921b3
 // @ref default service.core sha256:4d4e1a14018c941f
-// @ref default service.ipc sha256:2b147934392b9c5f
+// @ref default service.ipc sha256:ba8e0360a023371f
 // @ref default service.types sha256:0eb9d36f6e74d335
 // @ref default mcp.tools sha256:9ebebb628346a7f1
 // Standard JSON-RPC 2.0 stdio MCP server exposing Mygopia tools, resources, and safety prompts.

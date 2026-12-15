@@ -130,3 +130,58 @@ func TestServiceIPCRoundTripSettingsSearchTasksAndDryRunRestore(t *testing.T) {
 		t.Fatalf("unexpected dry-run restore result: %+v", restoreRes)
 	}
 }
+
+func TestIPCServerCloseWithIdleClientAndRedial(t *testing.T) {
+	tmp := t.TempDir()
+	svc, err := New(Options{
+		Version:        "0.4.0-test",
+		UserDataDir:    tmp,
+		CacheDir:       tmp,
+		LogDir:         tmp,
+		DisableServers: true,
+	})
+	if err != nil {
+		t.Fatalf("service.New: %v", err)
+	}
+	defer svc.Close()
+
+	srv1, err := StartIPCServer(tmp, svc)
+	if err != nil {
+		t.Fatalf("StartIPCServer #1: %v", err)
+	}
+
+	ctx := context.Background()
+	client, err := DialIPC(ctx, tmp)
+	if err != nil {
+		_ = srv1.Close()
+		t.Fatalf("DialIPC: %v", err)
+	}
+	defer client.Close()
+
+	// Closing server while a long-lived idle client (e.g. MCP process) stays connected must never deadlock.
+	closed := make(chan struct{})
+	go func() {
+		_ = srv1.Close()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("IPCServer.Close deadlocked with an active idle client connection")
+	}
+
+	// Starting a new server (GUI relaunch) lets the existing IPCClient auto-redial transparently.
+	srv2, err := StartIPCServer(tmp, svc)
+	if err != nil {
+		t.Fatalf("StartIPCServer #2: %v", err)
+	}
+	defer srv2.Close()
+
+	var st StatusResult
+	if err := client.Call(ctx, "status", RepoRef{}, &st); err != nil {
+		t.Fatalf("IPCClient failed to auto-redial after server restart: %v", err)
+	}
+	if st.Version != "0.4.0-test" {
+		t.Fatalf("unexpected status after redial: %+v", st)
+	}
+}

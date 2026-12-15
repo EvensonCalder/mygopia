@@ -12,7 +12,7 @@
 // @ref default app.cache sha256:071637d041aabb5a
 // @ref default app.command_palette sha256:7d534c06ad92fdd9
 // @ref default service.core sha256:4d4e1a14018c941f
-// @ref default service.ipc sha256:2b147934392b9c5f
+// @ref default service.ipc sha256:ba8e0360a023371f
 // @ref default app.fda_darwin sha256:ed322570bf45fcfc
 // @ref default app.fda_other sha256:4d634706dad1b06e
 // @ref default app.icons sha256:639721f195807998

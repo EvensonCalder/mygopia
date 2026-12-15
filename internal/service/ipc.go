@@ -1,5 +1,5 @@
 // @scope.file service.ipc
-// @hash sha256:2b147934392b9c5f
+// @hash sha256:ba8e0360a023371f
 // @implements spec.architecture sha256:4ebf85bc431921b3
 // @ref default service.core sha256:4d4e1a14018c941f
 // @ref default service.ipc_unix sha256:0fe2f0cd09da7ee2
@@ -51,6 +51,10 @@ type IPCServer struct {
 	cleanup func()
 	closed  atomic.Bool
 	wg      sync.WaitGroup
+	mu      sync.Mutex
+	conns   map[net.Conn]struct{}
+	cancel  context.CancelFunc
+	baseCtx context.Context
 }
 
 // StartIPCServer starts the single-user local IPC listener inside userDataDir/ipc.
@@ -62,24 +66,48 @@ func StartIPCServer(userDataDir string, svc *Service) (*IPCServer, error) {
 	if err != nil {
 		return nil, err
 	}
+	baseCtx, cancel := context.WithCancel(context.Background())
 	srv := &IPCServer{
 		svc:     svc,
 		ln:      ln,
 		token:   token,
 		cleanup: cleanup,
+		conns:   make(map[net.Conn]struct{}),
+		baseCtx: baseCtx,
+		cancel:  cancel,
 	}
 	srv.wg.Add(1)
 	go srv.acceptLoop()
 	return srv, nil
 }
 
-// Close shuts down the IPC server and removes its endpoint file.
+// Close shuts down the IPC server, forcibly closes active client connections so shutdown never deadlocks,
+// and removes its endpoint file.
 func (s *IPCServer) Close() error {
 	if s == nil || s.closed.Swap(true) {
 		return nil
 	}
+	if s.cancel != nil {
+		s.cancel()
+	}
 	err := s.ln.Close()
-	s.wg.Wait()
+
+	// Close all active client sockets so idle readers (e.g. long-lived MCP processes) unblock immediately.
+	s.mu.Lock()
+	for c := range s.conns {
+		_ = c.Close()
+	}
+	s.mu.Unlock()
+
+	done := make(chan struct{})
+	go func() {
+		s.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(500 * time.Millisecond):
+	}
 	if s.cleanup != nil {
 		s.cleanup()
 	}
@@ -96,10 +124,24 @@ func (s *IPCServer) acceptLoop() {
 			}
 			continue
 		}
+		s.mu.Lock()
+		if s.closed.Load() {
+			s.mu.Unlock()
+			_ = conn.Close()
+			return
+		}
+		s.conns[conn] = struct{}{}
+		s.mu.Unlock()
+
 		s.wg.Add(1)
 		go func(c net.Conn) {
 			defer s.wg.Done()
-			defer c.Close()
+			defer func() {
+				s.mu.Lock()
+				delete(s.conns, c)
+				s.mu.Unlock()
+				_ = c.Close()
+			}()
 			s.serveConn(c)
 		}(conn)
 	}
@@ -128,7 +170,7 @@ func (s *IPCServer) serveConn(conn net.Conn) {
 			_ = enc.Encode(ipcResponse{ID: req.ID, Error: "unauthorized IPC request"})
 			return
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		ctx, cancel := context.WithTimeout(s.baseCtx, 2*time.Minute)
 		res, callErr := s.svc.Call(ctx, req.Method, req.Params)
 		cancel()
 		resp := ipcResponse{ID: req.ID}

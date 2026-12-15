@@ -4,7 +4,7 @@
 // @ref default kopia.types sha256:06dd81559d688041
 // @ref default mcp.server sha256:1ccc26584b459235
 // @ref default service.core sha256:4d4e1a14018c941f
-// @ref default service.ipc sha256:2b147934392b9c5f
+// @ref default service.ipc sha256:ba8e0360a023371f
 // @ref default service.types sha256:0eb9d36f6e74d335
 // Single-binary command-line interface and MCP stdio entrypoint for Mygopia.
 
