@@ -1,15 +1,15 @@
 // @scope.file app.view_policies
-// @hash sha256:6b5f9d2f219d09b3
+// @hash sha256:a1508ddf3101c100
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
 // @ref default config.store sha256:b49642aa028d360a
 // @ref default kopia.client sha256:c1253141ff6ec455
 // @ref default kopia.manager sha256:332d271a00525eae
 // @ref default kopia.types sha256:06dd81559d688041
-// @ref default app.cache sha256:6e5e1b91e6872ef4
-// @ref default app.core sha256:5bef555fd02e3652
+// @ref default app.cache sha256:84ffef12e3e720ef
+// @ref default app.core sha256:55ea1ae480db3c52
 // @ref default app.signals sha256:049977b3c317000e
-// @ref default app.theme sha256:d504c19148fdbe63
+// @ref default app.theme sha256:4dcb782a392be18d
 // @ref default app.view_connect sha256:09aab3e63b0eb131
 // Retention, scheduling, compression, ignore-rule, error-handling, and hook policy editor view.
 
@@ -576,7 +576,7 @@ func (a *App) renderPolicyEditorPane() {
 							})
 							ui.Field(locales.BackupIntervalMinutes(), func() {
 								ui.Row().Style(style.Gap(6), style.Align(style.Center), style.Wrap(true)).Children(func() {
-									ui.NumberInput(intervalSig, 0, 10080, 15).Key("sch-int").Style(style.Width(96)).Disabled(manualSig)
+									ui.NumberInput(intervalSig, 0, 10080, 15).Key("sch-int").Style(style.Width(150)).Disabled(manualSig)
 									renderIntervalBtn := func(label string, mins float64) {
 										ui.Show(func() bool { return !manualSig.Get() && intervalSig.Get() == mins }, func() {
 											compactPrimaryButton(label).OnClick(func() {

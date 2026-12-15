@@ -9,13 +9,13 @@
 // @ref default kopia.client sha256:c1253141ff6ec455
 // @ref default kopia.manager sha256:332d271a00525eae
 // @ref default kopia.types sha256:06dd81559d688041
-// @ref default app.cache sha256:6e5e1b91e6872ef4
-// @ref default app.core sha256:5bef555fd02e3652
+// @ref default app.cache sha256:84ffef12e3e720ef
+// @ref default app.core sha256:55ea1ae480db3c52
 // @ref default app.locale sha256:0ce2d55e5d85d9b3
 // @ref default app.signals sha256:049977b3c317000e
-// @ref default app.theme sha256:d504c19148fdbe63
+// @ref default app.theme sha256:4dcb782a392be18d
 // @ref default app.view_connect sha256:09aab3e63b0eb131
-// @ref default app.view_diff sha256:d14c18e33f11fc4e
+// @ref default app.view_diff sha256:1309e5903eae4ed5
 // Tasks/logs inspector, repository settings (format, bandwidth, maintenance, notifications), and app preferences view.
 
 package app

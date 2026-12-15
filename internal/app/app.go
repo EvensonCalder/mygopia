@@ -1,5 +1,5 @@
 // @scope.file app.core
-// @hash sha256:5bef555fd02e3652
+// @hash sha256:55ea1ae480db3c52
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
@@ -9,17 +9,17 @@
 // @ref default kopia.client sha256:c1253141ff6ec455
 // @ref default kopia.manager sha256:332d271a00525eae
 // @ref default kopia.types sha256:06dd81559d688041
-// @ref default app.cache sha256:6e5e1b91e6872ef4
+// @ref default app.cache sha256:84ffef12e3e720ef
 // @ref default app.icons sha256:639721f195807998
 // @ref default app.locale sha256:0ce2d55e5d85d9b3
 // @ref default app.signals sha256:049977b3c317000e
-// @ref default app.theme sha256:d504c19148fdbe63
-// @ref default app.view_backups sha256:692dbf5a0be45f3f
+// @ref default app.theme sha256:4dcb782a392be18d
+// @ref default app.view_backups sha256:8eb3e2d53a0e5e1b
 // @ref default app.view_connect sha256:09aab3e63b0eb131
-// @ref default app.view_diff sha256:d14c18e33f11fc4e
-// @ref default app.view_policies sha256:6b5f9d2f219d09b3
+// @ref default app.view_diff sha256:1309e5903eae4ed5
+// @ref default app.view_policies sha256:a1508ddf3101c100
 // @ref default app.view_search sha256:ce9aefb500a4869a
-// @ref default app.view_snapshots sha256:e7fd81b7cb3dfd73
+// @ref default app.view_snapshots sha256:7696015c3d320395
 // @ref default app.view_tasks_repo_settings sha256:a8e4328b661f3948
 // Root retained signal-driven desktop application controller, window/tray lifecycle, and two-phase repository refresh.
 
@@ -284,10 +284,12 @@ type App struct {
 	settingsLoaded         bool
 
 	// Coalesced request singleflight, bounded snapshot/policy hot caches & frame memoization
-	sfGroup            singleflight.Group
-	cacheMu            sync.RWMutex
-	snapListCache      map[snapCacheKey][]*kopia.Snapshot
-	policyCache        map[string]*kopia.Policy
+	sfGroup               singleflight.Group
+	cacheMu               sync.RWMutex
+	snapListCache         map[snapCacheKey][]*kopia.Snapshot
+	policyCache           map[string]*kopia.Policy
+	diskRepoStates        map[string]cachedRepoState
+	lastDiskRepoCacheJSON string
 	snapshotsRev       uint64
 	browserEntriesRev  uint64
 	diffSummaryRev     uint64
@@ -375,6 +377,7 @@ func New(opts Options) *App {
 	a.notifyAtom.Store(a.settings.Notify)
 	a.initConnectForm()
 	a.syncSettingsDraft()
+	a.loadDiskRepoStateCache()
 
 	a.indexer = index.NewEngine(opts.CacheDir, func() {
 		a.uiUpdate(func() {
@@ -389,6 +392,7 @@ func New(opts Options) *App {
 
 	if !opts.DisableServers {
 		a.manager = kopia.NewManager(kopiaBin, opts.LogDir, func() {
+			a.persistConnectedRepoStatesAsync()
 			a.uiInvalidate()
 		}, func(repoName string, payload kopia.DesktopNotificationPayload) {
 			a.showDesktopNotification(repoName, payload)
@@ -968,12 +972,38 @@ func (a *App) activeRepoState() (config.RepoProfile, kopia.RepoSnapshotState) {
 		if st.Profile.ID == "" {
 			st.Profile = prof
 		}
+		if !st.Connected() && a.isRepoActivelyConnecting(prof, st) {
+			if cached, hasCached := a.lookupDiskRepoState(prof.ID); hasCached {
+				if st.Status == nil && cached.Status != nil {
+					cp := *cached.Status
+					cp.Connected = false
+					st.Status = &cp
+				}
+				if st.Sources == nil && cached.Sources != nil {
+					st.Sources = cached.Sources
+				}
+				if st.ContentStats == nil && cached.ContentStats != nil {
+					st.ContentStats = cached.ContentStats
+				}
+			}
+		}
 		if a.indexer != nil && prof.ID != "" {
 			a.indexer.SetRepoRemote(prof.ID, isRemoteRepository(prof, st))
 		}
 		return prof, st
 	}
 	empty := kopia.RepoSnapshotState{Profile: prof}
+	if a.isRepoActivelyConnecting(prof, empty) {
+		if cached, hasCached := a.lookupDiskRepoState(prof.ID); hasCached {
+			if cached.Status != nil {
+				cp := *cached.Status
+				cp.Connected = false
+				empty.Status = &cp
+			}
+			empty.Sources = cached.Sources
+			empty.ContentStats = cached.ContentStats
+		}
+	}
 	if a.indexer != nil && prof.ID != "" {
 		a.indexer.SetRepoRemote(prof.ID, isRemoteRepository(prof, empty))
 	}
@@ -1077,6 +1107,7 @@ func (a *App) activateRepo(repoID string) {
 	seq := a.refreshSeq
 	autoIndex := a.settings.AutoIndex
 	a.repoActivating = true
+	a.bumpState()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
 		defer cancel()
@@ -1189,7 +1220,7 @@ func (a *App) activeRefreshStatus(prof config.RepoProfile, st kopia.RepoSnapshot
 	if st.Starting {
 		return true, locales.Starting()
 	}
-	if a.isRepoActivelyConnecting(prof, st) && isRemoteRepository(prof, st) {
+	if a.isRepoActivelyConnecting(prof, st) {
 		return true, locales.ConnectingToRepository()
 	}
 	return false, ""
@@ -1202,7 +1233,12 @@ func (a *App) isRepoActivelyConnecting(prof config.RepoProfile, st kopia.RepoSna
 	return a.repoActivating ||
 		st.Starting ||
 		(st.ServerRunning && st.Status == nil && st.LastError == "") ||
-		(st.Status != nil && st.Status.InitRepoTaskID != "")
+		(st.Status != nil && st.Status.InitRepoTaskID != "") ||
+		(st.ServerRunning && !st.Connected() && st.LastError == "")
+}
+
+func (a *App) isActiveRepoSyncingOffline(prof config.RepoProfile, st kopia.RepoSnapshotState) bool {
+	return a.manager != nil && !st.Connected() && a.isRepoActivelyConnecting(prof, st)
 }
 
 func (a *App) triggerManualRefresh() {
@@ -2008,6 +2044,9 @@ func (a *App) renderRouteBody() {
 			return routeState{nav: nav, repoID: prof.ID, mode: "tasks"}
 		default:
 			if !st.Connected() && a.manager != nil {
+				if a.isRepoActivelyConnecting(prof, st) {
+					return routeState{nav: nav, repoID: prof.ID, mode: "connected"}
+				}
 				if strings.TrimSpace(prof.StorageHint) != "" && a.forceOnboardingRepoID != prof.ID {
 					return routeState{nav: nav, repoID: prof.ID, mode: "connecting"}
 				}
@@ -2015,6 +2054,12 @@ func (a *App) renderRouteBody() {
 			}
 			return routeState{nav: nav, repoID: prof.ID, mode: "connected"}
 		}
+	})
+
+	isSyncingOfflineMemo := ui.NewMemo(func() bool {
+		a.stateRev.Get()
+		prof, st := a.activeRepoState()
+		return a.isActiveRepoSyncingOffline(prof, st)
 	})
 
 	ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0)).Children(func() {
@@ -2035,13 +2080,21 @@ func (a *App) renderRouteBody() {
 				case navBackups:
 					a.renderBackupsView()
 				case navSnapshots:
-					a.renderSnapshotsView()
+					ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.When(isSyncingOfflineMemo.Get, style.Opacity(0.55))).Children(func() {
+						a.renderSnapshotsView()
+					})
 				case navDiff:
-					a.renderDiffView()
+					ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.When(isSyncingOfflineMemo.Get, style.Opacity(0.55))).Children(func() {
+						a.renderDiffView()
+					})
 				case navPolicies:
-					a.renderPoliciesView()
+					ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.When(isSyncingOfflineMemo.Get, style.Opacity(0.55))).Children(func() {
+						a.renderPoliciesView()
+					})
 				case navRepo:
-					a.renderRepoView()
+					ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.When(isSyncingOfflineMemo.Get, style.Opacity(0.55))).Children(func() {
+						a.renderRepoView()
+					})
 				default:
 					a.renderBackupsView()
 				}

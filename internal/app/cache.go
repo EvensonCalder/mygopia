@@ -1,5 +1,5 @@
 // @scope.file app.cache
-// @hash sha256:6e5e1b91e6872ef4
+// @hash sha256:84ffef12e3e720ef
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default golang.org/x/sync@0.25.0
 // @ref default config.store sha256:b49642aa028d360a
@@ -8,13 +8,16 @@
 // @ref default kopia.client sha256:c1253141ff6ec455
 // @ref default kopia.manager sha256:332d271a00525eae
 // @ref default kopia.types sha256:06dd81559d688041
-// @ref default app.core sha256:5bef555fd02e3652
+// @ref default app.core sha256:55ea1ae480db3c52
 // Coalesced singleflight RPC loaders, multi-source snapshot/policy hot caches, upfront >=0.3s cost estimation, and 60fps memoization.
 
 package app
 
 import (
 	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -480,4 +483,127 @@ func (a *App) estimateSnapDiffSlow(prof config.RepoProfile, st kopia.RepoSnapsho
 		estMicros = maxDirs*700 + maxFiles*4
 	}
 	return estMicros >= slowOpThresholdMicros
+}
+
+// cachedRepoState stores sanitized, secret-free repository metadata on disk so subsequent startups
+// render last-known sources and metrics immediately (dimmed while live connection completes)
+// instead of blocking the entire window behind a connecting overlay.
+type cachedRepoState struct {
+	Status       *kopia.StatusResponse  `json:"status,omitempty"`
+	Sources      *kopia.SourcesResponse `json:"sources,omitempty"`
+	ContentStats *kopia.ContentStats    `json:"contentStats,omitempty"`
+}
+
+func (a *App) repoStateCachePath() string {
+	dir := a.cacheDir
+	if dir == "" {
+		dir = a.userDataDir
+	}
+	if dir == "" {
+		return ""
+	}
+	return filepath.Join(dir, "repo_state_cache.json")
+}
+
+func (a *App) loadDiskRepoStateCache() {
+	path := a.repoStateCachePath()
+	if path == "" {
+		return
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil || len(raw) == 0 {
+		return
+	}
+	var parsed map[string]cachedRepoState
+	if err := json.Unmarshal(raw, &parsed); err != nil || len(parsed) == 0 {
+		return
+	}
+	for id, st := range parsed {
+		if st.Status != nil {
+			cp := *st.Status
+			cp.Connected = false
+			st.Status = &cp
+			parsed[id] = st
+		}
+	}
+	a.cacheMu.Lock()
+	a.diskRepoStates = parsed
+	a.cacheMu.Unlock()
+}
+
+func (a *App) lookupDiskRepoState(repoID string) (cachedRepoState, bool) {
+	if repoID == "" {
+		return cachedRepoState{}, false
+	}
+	a.cacheMu.RLock()
+	defer a.cacheMu.RUnlock()
+	if a.diskRepoStates == nil {
+		return cachedRepoState{}, false
+	}
+	st, ok := a.diskRepoStates[repoID]
+	return st, ok
+}
+
+func (a *App) persistConnectedRepoStatesAsync() {
+	if a.manager == nil {
+		return
+	}
+	path := a.repoStateCachePath()
+	if path == "" {
+		return
+	}
+	repos := slices.Clone(a.settings.Repositories)
+	snapshot := make(map[string]cachedRepoState, len(repos))
+	updated := false
+
+	a.cacheMu.Lock()
+	if a.diskRepoStates == nil {
+		a.diskRepoStates = make(map[string]cachedRepoState, len(repos))
+	}
+	for _, r := range repos {
+		if r.ID == "" {
+			continue
+		}
+		st, ok := a.manager.State(r.ID)
+		if !ok || !st.Connected() || st.Status == nil {
+			if prev, had := a.diskRepoStates[r.ID]; had {
+				snapshot[r.ID] = prev
+			}
+			continue
+		}
+		statusCopy := *st.Status
+		statusCopy.Connected = false
+		next := cachedRepoState{
+			Status:       &statusCopy,
+			Sources:      st.Sources,
+			ContentStats: st.ContentStats,
+		}
+		a.diskRepoStates[r.ID] = next
+		snapshot[r.ID] = next
+		updated = true
+	}
+	a.cacheMu.Unlock()
+
+	if !updated || len(snapshot) == 0 {
+		return
+	}
+	raw, err := json.Marshal(snapshot)
+	if err != nil {
+		return
+	}
+	a.cacheMu.Lock()
+	if string(raw) == a.lastDiskRepoCacheJSON {
+		a.cacheMu.Unlock()
+		return
+	}
+	a.lastDiskRepoCacheJSON = string(raw)
+	a.cacheMu.Unlock()
+
+	go func(dest string, payload []byte) {
+		_ = os.MkdirAll(filepath.Dir(dest), 0o700)
+		tmp := dest + ".tmp"
+		if err := os.WriteFile(tmp, payload, 0o600); err == nil {
+			_ = os.Rename(tmp, dest)
+		}
+	}(path, raw)
 }

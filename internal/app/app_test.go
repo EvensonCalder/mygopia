@@ -1593,6 +1593,22 @@ func TestAllSubtabsModalsAndInteractiveFlows(t *testing.T) {
 		t.Fatalf("expected subdirectory breadcrumb + Up button + child entry, got: %v", tt.Texts())
 	}
 	saveTestPNG(t, "extra_03_snapshots_subdir_breadcrumbs", tt)
+
+	// Deep 5-level breadcrumb test (verify zero text overlap & unbroken action bar wrapping)
+	a.browserBreadcrumbs = []dirCrumb{
+		{Name: "", OID: "root-docs-3"},
+		{Name: "ChatGPT", OID: "kdir-chatgpt"},
+		{Name: "New project", OID: "kdir-newproj"},
+		{Name: ".git", OID: "kdir-git"},
+		{Name: "hooks", OID: "kdir-hooks"},
+	}
+	bumpSig(a.snapDataRevSig)
+	tt.Frame()
+	saveTestPNG(t, "extra_19_snapshots_deep_breadcrumbs", tt)
+	a.browserBreadcrumbs = a.browserBreadcrumbs[:2]
+	bumpSig(a.snapDataRevSig)
+	tt.Frame()
+
 	if err := tt.Click("上级目录"); err != nil {
 		t.Fatalf("click Up button in snapshot browser: %v", err)
 	}
@@ -1756,5 +1772,28 @@ func TestAllSubtabsModalsAndInteractiveFlows(t *testing.T) {
 	}
 	if title, sub := storageBackendSummary(srvProf, srvState); title != "Kopia Server" || sub != "https://kopia.example.me:443" {
 		t.Fatalf("storageBackendSummary(server) = (%q, %q), want (\"Kopia Server\", \"https://kopia.example.me:443\")", title, sub)
+	}
+
+	// 9. Disk repo state cache round-trip: reloads sanitized Status (Connected forced false) + Sources for instant non-blocking startup
+	cacheDir := t.TempDir()
+	cachePath := filepath.Join(cacheDir, "repo_state_cache.json")
+	cacheSeed := `{"r-srv":{"status":{"connected":true,"apiServerURL":"https://kopia.example.me:443"},"sources":{"localUsername":"alex","localHost":"mac","sources":[{"source":{"userName":"alex","host":"mac","path":"/Users/alex/Documents"},"status":"IDLE"}]}}}`
+	if err := os.WriteFile(cachePath, []byte(cacheSeed), 0o600); err != nil {
+		t.Fatalf("write disk repo cache fixture: %v", err)
+	}
+	cacheCfg := config.DefaultSettings()
+	cacheCfg.Repositories = []config.RepoProfile{srvProf}
+	cacheCfg.ActiveRepoID = "r-srv"
+	aCached := New(Options{
+		UserDataDir:    cacheDir,
+		CacheDir:       cacheDir,
+		LogDir:         cacheDir,
+		Settings:       &cacheCfg,
+		PreferredLangs: []string{"zh-Hans"},
+		DisableServers: true,
+	})
+	loaded, ok := aCached.lookupDiskRepoState("r-srv")
+	if !ok || loaded.Status == nil || loaded.Status.Connected || loaded.Status.APIServerURL != "https://kopia.example.me:443" || loaded.Sources == nil || len(loaded.Sources.Sources) != 1 {
+		t.Fatalf("expected sanitized disk repo cache with Connected=false and 1 source, got ok=%v state=%+v", ok, loaded)
 	}
 }

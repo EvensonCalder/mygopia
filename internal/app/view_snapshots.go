@@ -1,5 +1,5 @@
 // @scope.file app.view_snapshots
-// @hash sha256:e7fd81b7cb3dfd73
+// @hash sha256:7696015c3d320395
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
@@ -9,14 +9,14 @@
 // @ref default kopia.client sha256:c1253141ff6ec455
 // @ref default kopia.manager sha256:332d271a00525eae
 // @ref default kopia.types sha256:06dd81559d688041
-// @ref default app.cache sha256:6e5e1b91e6872ef4
-// @ref default app.core sha256:5bef555fd02e3652
+// @ref default app.cache sha256:84ffef12e3e720ef
+// @ref default app.core sha256:55ea1ae480db3c52
 // @ref default app.icons sha256:639721f195807998
 // @ref default app.signals sha256:049977b3c317000e
-// @ref default app.theme sha256:d504c19148fdbe63
+// @ref default app.theme sha256:4dcb782a392be18d
 // @ref default app.view_connect sha256:09aab3e63b0eb131
-// @ref default app.view_diff sha256:d14c18e33f11fc4e
-// @ref default app.view_policies sha256:6b5f9d2f219d09b3
+// @ref default app.view_diff sha256:1309e5903eae4ed5
+// @ref default app.view_policies sha256:a1508ddf3101c100
 // Snapshot timeline, directory tree browser, FUSE/WebDAV mount integration, and file restore modal.
 
 package app
@@ -418,10 +418,18 @@ func (a *App) renderSnapshotsView() {
 	})
 
 	ui.Show(func() bool { return !hasSourcesMemo.Get() }, func() {
-		emptyState(iconSnapshots, locales.NoBackupSourcesYet(), locales.AddALocalFolderToStartEncrypted(), locales.AddFolder(), func() {
-			a.switchNavTo(navBackups)
-			a.addSourceModalOpen = true
-			a.addSourceModalOpenSig.Set(true)
+		ui.Dynamic(func() {
+			a.stateRev.Get()
+			prof, st := a.activeRepoState()
+			if a.isActiveRepoSyncingOffline(prof, st) {
+				emptyState(iconSnapshots, locales.ConnectingToRepository(), locales.EstablishingStorageConnectionHint(), "", nil)
+				return
+			}
+			emptyState(iconSnapshots, locales.NoBackupSourcesYet(), locales.AddALocalFolderToStartEncrypted(), locales.AddFolder(), func() {
+				a.switchNavTo(navBackups)
+				a.addSourceModalOpen = true
+				a.addSourceModalOpenSig.Set(true)
+			})
 		})
 	}, func() {
 		ui.Split(a.snapSplitWidthSig, func() {
@@ -978,9 +986,9 @@ func (a *App) renderSnapshotBrowserPane() {
 		emptyState(iconFolder, locales.SelectASnapshotToBrowseFiles(), "", "", nil)
 	}, func() {
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(14, 16), style.Gap(10)).Children(func() {
-			// Snapshot Action Header (Path group on left, unbreakable Action Toolbar group on right)
+			// Snapshot Action Header (Path group on left without flex crushing, unbreakable Action Toolbar group on right)
 			ui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8), style.Wrap(true)).Children(func() {
-				ui.Row().Style(style.Align(style.Center), style.Gap(8), style.Grow(1), style.MinWidth(200)).Children(func() {
+				ui.Row().Style(style.Align(style.Center), style.Gap(8), style.Wrap(true)).Children(func() {
 					ui.Show(func() bool {
 						a.snapDataRevSig.Get()
 						return len(a.browserBreadcrumbs) > 1
@@ -1006,7 +1014,7 @@ func (a *App) renderSnapshotBrowserPane() {
 								a.loadDirectoryEntriesAsync(a.browserBreadcrumbs[chosenCrumb].OID)
 								bumpSig(a.snapDataRevSig)
 							}
-						}).Label(locales.Path())
+						}).Label(locales.Path()).Style(style.Wrap(true))
 					})
 				})
 

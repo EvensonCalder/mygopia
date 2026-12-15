@@ -1,5 +1,5 @@
 // @scope.file app.view_diff
-// @hash sha256:d14c18e33f11fc4e
+// @hash sha256:1309e5903eae4ed5
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
@@ -10,13 +10,13 @@
 // @ref default kopia.client sha256:c1253141ff6ec455
 // @ref default kopia.manager sha256:332d271a00525eae
 // @ref default kopia.types sha256:06dd81559d688041
-// @ref default app.cache sha256:6e5e1b91e6872ef4
-// @ref default app.core sha256:5bef555fd02e3652
+// @ref default app.cache sha256:84ffef12e3e720ef
+// @ref default app.core sha256:55ea1ae480db3c52
 // @ref default app.icons sha256:639721f195807998
 // @ref default app.signals sha256:049977b3c317000e
-// @ref default app.theme sha256:d504c19148fdbe63
-// @ref default app.view_policies sha256:6b5f9d2f219d09b3
-// @ref default app.view_snapshots sha256:e7fd81b7cb3dfd73
+// @ref default app.theme sha256:4dcb782a392be18d
+// @ref default app.view_policies sha256:a1508ddf3101c100
+// @ref default app.view_snapshots sha256:7696015c3d320395
 // Snapshot-to-snapshot and snapshot-to-local-folder comparison view with inline LCS line diff preview.
 
 package app
@@ -1699,10 +1699,18 @@ func (a *App) renderDiffView() {
 	}, nil)
 
 	ui.Show(func() bool { return !hasSourcesMemo.Get() }, func() {
-		emptyState(iconDiff, locales.NoBackupSourcesYet(), locales.AddALocalFolderToStartEncrypted(), locales.AddFolder(), func() {
-			a.switchNavTo(navBackups)
-			a.addSourceModalOpen = true
-			a.addSourceModalOpenSig.Set(true)
+		ui.Dynamic(func() {
+			a.stateRev.Get()
+			prof, st := a.activeRepoState()
+			if a.isActiveRepoSyncingOffline(prof, st) {
+				emptyState(iconDiff, locales.ConnectingToRepository(), locales.EstablishingStorageConnectionHint(), "", nil)
+				return
+			}
+			emptyState(iconDiff, locales.NoBackupSourcesYet(), locales.AddALocalFolderToStartEncrypted(), locales.AddFolder(), func() {
+				a.switchNavTo(navBackups)
+				a.addSourceModalOpen = true
+				a.addSourceModalOpenSig.Set(true)
+			})
 		})
 	}, func() {
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12, 16), style.Gap(8)).Children(func() {

@@ -1,5 +1,5 @@
 // @scope.file app.theme
-// @hash sha256:d504c19148fdbe63
+// @hash sha256:4dcb782a392be18d
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
 // @ref default config.store sha256:b49642aa028d360a
@@ -273,13 +273,13 @@ func card(fn func()) ui.Element {
 
 // metricCard renders a compact summary stat tile with uniform vertical rhythm
 // and hover tooltips whenever value or subtitle text could be ellipsized.
-func metricCard(label, value, sub string) {
+func metricCard(label, value, sub string) ui.Element {
 	p := paletteOf()
 	fullSub := strings.TrimSpace(sub)
 	if sub == "" {
 		sub = "\u00a0"
 	}
-	ui.Column().
+	return ui.Column().
 		Style(style.Grow(1), style.Basis(0), style.MinWidth(150), style.Padding(12, 14), style.Gap(4), style.Radius(8), style.Background(p.cardBg), style.BorderWidth(1), style.BorderColor(p.border)).
 		Children(func() {
 			ui.Text(label).Style(style.FontSize(11.5), style.TextColor(p.muted), style.SingleLine(true))

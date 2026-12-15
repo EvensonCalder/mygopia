@@ -1,5 +1,5 @@
 // @scope.file app.view_backups
-// @hash sha256:692dbf5a0be45f3f
+// @hash sha256:8eb3e2d53a0e5e1b
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
@@ -8,14 +8,14 @@
 // @ref default kopia.client sha256:c1253141ff6ec455
 // @ref default kopia.manager sha256:332d271a00525eae
 // @ref default kopia.types sha256:06dd81559d688041
-// @ref default app.cache sha256:6e5e1b91e6872ef4
-// @ref default app.core sha256:5bef555fd02e3652
+// @ref default app.cache sha256:84ffef12e3e720ef
+// @ref default app.core sha256:55ea1ae480db3c52
 // @ref default app.signals sha256:049977b3c317000e
-// @ref default app.theme sha256:d504c19148fdbe63
+// @ref default app.theme sha256:4dcb782a392be18d
 // @ref default app.view_connect sha256:09aab3e63b0eb131
-// @ref default app.view_diff sha256:d14c18e33f11fc4e
-// @ref default app.view_policies sha256:6b5f9d2f219d09b3
-// @ref default app.view_snapshots sha256:e7fd81b7cb3dfd73
+// @ref default app.view_diff sha256:1309e5903eae4ed5
+// @ref default app.view_policies sha256:a1508ddf3101c100
+// @ref default app.view_snapshots sha256:7696015c3d320395
 // Backups dashboard view rendering repository summary metrics, backup sources, and snapshot/pause/delete actions.
 
 package app
@@ -44,21 +44,32 @@ func (a *App) renderBackupsView() {
 			prof, st := a.activeRepoState()
 			sources := st.SourceList()
 			idxStats, hasIdx := a.indexer.Stats(prof.ID)
+			syncingOffline := a.isActiveRepoSyncingOffline(prof, st)
 
 			ui.Column().Style(s.Gap(14)).Children(func() {
-				// Summary metrics strip
+				// Summary metrics strip (live cards dim cleanly while connecting; local search index stays crisp)
 				ui.Row().Style(s.Wrap(true), s.Gap(12)).Children(func() {
 					storageTitle, storageSub := storageBackendSummary(prof, st)
 					if st.ContentStats != nil && st.ContentStats.PackedBytes > 0 {
 						storageSub = formatBytes(st.ContentStats.PackedBytes)
 					}
-					metricCard(locales.Storage(), storageTitle, storageSub)
+					cStorage := metricCard(locales.Storage(), storageTitle, storageSub)
+					if syncingOffline {
+						cStorage.Style(s.Opacity(0.5))
+					}
 
+					srcVal := intToStr(len(sources))
+					if syncingOffline && len(sources) == 0 {
+						srcVal = "—"
+					}
 					srcSub := ""
 					if st.Sources != nil && st.Sources.LocalHost != "" {
 						srcSub = st.Sources.LocalUsername + "@" + st.Sources.LocalHost
 					}
-					metricCard(locales.ActiveSources(), intToStr(len(sources)), srcSub)
+					cSources := metricCard(locales.ActiveSources(), srcVal, srcSub)
+					if syncingOffline {
+						cSources.Style(s.Opacity(0.5))
+					}
 
 					idxVal := locales.NotIndexedYet()
 					idxSub := ""
@@ -72,14 +83,24 @@ func (a *App) renderBackupsView() {
 						}
 						idxSub = locales.IndexFilesDeletedSummary(idxStats.FileCount, idxStats.DeletedCount)
 					}
-					metricCard(locales.SearchIndex(), idxVal, idxSub)
+					cIdx := metricCard(locales.SearchIndex(), idxVal, idxSub)
+					if syncingOffline && !hasIdx {
+						cIdx.Style(s.Opacity(0.5))
+					}
 
 					activeTasks := st.ActiveTaskCount()
+					taskVal := intToStr(activeTasks)
 					taskSub := locales.AllTasksIdle()
-					if activeTasks > 0 {
+					if syncingOffline && activeTasks == 0 {
+						taskVal = "—"
+						taskSub = locales.ConnectingToRepository()
+					} else if activeTasks > 0 {
 						taskSub = locales.ActiveTasksCount(activeTasks)
 					}
-					metricCard(locales.RunningTasks(), intToStr(activeTasks), taskSub)
+					cTasks := metricCard(locales.RunningTasks(), taskVal, taskSub)
+					if syncingOffline {
+						cTasks.Style(s.Opacity(0.5))
+					}
 				})
 
 				// Action bar above Sources
@@ -87,11 +108,11 @@ func (a *App) renderBackupsView() {
 					ui.Text(locales.NavBackups()).Style(s.FontSize(14), s.FontWeight(600))
 					ui.Spacer()
 					if len(sources) > 0 {
-						ui.Button(locales.BackupAll()).OnClick(func() {
+						ui.Button(locales.BackupAll()).Disabled(syncingOffline).OnClick(func() {
 							a.triggerSnapshotAction(nil)
 						})
 					}
-					ui.PrimaryButton("").Style(s.Gap(6)).Children(func() {
+					ui.PrimaryButton("").Disabled(syncingOffline).Style(s.Gap(6)).Children(func() {
 						ui.Icon(iconPlus).Style(s.FontSize(13.5))
 						ui.Text(locales.AddFolder()).Style(s.SingleLine(true))
 					}).OnClick(func() {
@@ -105,6 +126,15 @@ func (a *App) renderBackupsView() {
 				})
 
 				if len(sources) == 0 {
+					if syncingOffline {
+						card(func() {
+							ui.Column().Style(s.Align(s.Center), s.Justify(s.Center), s.Padding(32, 24), s.Gap(6)).Children(func() {
+								ui.Text(locales.ConnectingToRepository()).Style(s.FontSize(13.5), s.FontWeight(600), s.TextColor(p.muted))
+								ui.Text(locales.EstablishingStorageConnectionHint()).Style(s.FontSize(12), s.TextColor(p.muted))
+							})
+						}).Style(s.Opacity(0.6))
+						return
+					}
 					card(func() {
 						emptyState(
 							iconFolder,
@@ -124,8 +154,12 @@ func (a *App) renderBackupsView() {
 					return
 				}
 
-				// Source cards
-				ui.Column().Style(s.Gap(8)).Children(func() {
+				// Source cards (dimmed while stale/connecting until live refresh lands)
+				srcListCol := ui.Column().Style(s.Gap(8))
+				if syncingOffline {
+					srcListCol.Style(s.Opacity(0.55))
+				}
+				srcListCol.Children(func() {
 					for _, item := range sources {
 						src := item
 						srcKey := src.Source.String()
@@ -147,33 +181,33 @@ func (a *App) renderBackupsView() {
 									ui.Row().Style(s.Gap(6), s.NoShrink(true)).Children(func() {
 										isRunning := src.Status == "UPLOADING" || src.Status == "PENDING"
 										if isRunning {
-											ui.Button(locales.CancelBackup()).OnClick(func() {
+											ui.Button(locales.CancelBackup()).Disabled(syncingOffline).OnClick(func() {
 												sCopy := src.Source
 												a.cancelSnapshotAction(&sCopy)
 											})
 										} else {
-											ui.PrimaryButton(locales.BackupNow()).OnClick(func() {
+											ui.PrimaryButton(locales.BackupNow()).Disabled(syncingOffline).OnClick(func() {
 												sCopy := src.Source
 												a.triggerSnapshotAction(&sCopy)
 											})
 										}
 
 										if src.Status == "PAUSED" {
-											ui.Button(locales.Resume()).OnClick(func() {
+											ui.Button(locales.Resume()).Disabled(syncingOffline).OnClick(func() {
 												sCopy := src.Source
 												a.pauseResumeSourceAction(sCopy, false)
 											})
 										} else {
-											ui.Button(locales.Pause()).OnClick(func() {
+											ui.Button(locales.Pause()).Disabled(syncingOffline).OnClick(func() {
 												sCopy := src.Source
 												a.pauseResumeSourceAction(sCopy, true)
 											})
 										}
 
-										ui.Button(locales.Browse()).OnClick(func() {
+										ui.Button(locales.Browse()).Disabled(syncingOffline).OnClick(func() {
 											a.openSnapshotsForSource(src.Source)
 										})
-										ui.Button(locales.Policy()).OnClick(func() {
+										ui.Button(locales.Policy()).Disabled(syncingOffline).OnClick(func() {
 											a.openPolicyForTarget(src.Source)
 										})
 									})
@@ -223,7 +257,7 @@ func (a *App) renderBackupsView() {
 									ui.Row().Style(s.Align(s.Center), s.Gap(6), s.NoShrink(true)).Children(func() {
 										localDir, hasLocal := a.resolveLocalDiffDir(src.Source, st)
 										if src.LastSnapshot != nil && hasLocal {
-											compactButton(locales.DiffLocal()).OnClick(func() {
+											compactButton(locales.DiffLocal()).Disabled(syncingOffline).OnClick(func() {
 												a.openDiffForSource(src.Source, "", diffTargetLocalDir)
 											})
 										}
@@ -232,7 +266,7 @@ func (a *App) renderBackupsView() {
 												_ = mygo.Shell.OpenPath(localDir)
 											})
 										}
-										compactButton(locales.RemoveSource()).Style(s.TextColor(s.Palette.Danger)).OnClick(func() {
+										compactButton(locales.RemoveSource()).Disabled(syncingOffline).Style(s.TextColor(s.Palette.Danger)).OnClick(func() {
 											a.removeSourceAction(src.Source)
 										})
 									})
