@@ -2,6 +2,36 @@
 
 All notable changes to **Mygopia** are documented in this file.
 
+## [0.4.0] - 2026-12-16
+
+### Added
+- **Single-Binary CLI & Shared Service / Local IPC (`internal/service/`, `internal/cli/`, `cmd/mygopia/main.go`)**:
+  - Run `mygopia` with no arguments to open the desktop GUI, or pass subcommands (`status`, `repo`, `source`, `backup`, `snapshot`, `restore`, `policy`, `search`, `diff`, `task`, `maintenance`, `config`, `mcp`) with optional `--json`, `--repo`, and `--data-dir`.
+  - Automatically attaches to the running desktop GUI over a single-user local IPC channel (0700/0600 Unix domain socket on macOS/Linux; 256-bit bearer-token loopback on Windows) with auto-redial and seamless headless fallback when the GUI is closed.
+  - Homebrew Cask now exports the `mygopia` CLI binary directly into `PATH`.
+- **Official MCP Server & Bundled Agent Skill (`internal/mcp/`, `skills/mygopia/SKILL.md`, `internal/app/view_tasks_repo_settings.go`)**:
+  - Powered by the official Model Context Protocol Go SDK (`github.com/modelcontextprotocol/go-sdk/mcp` `v1.9.1`) over stdio (`mygopia mcp`, optional `--read-only`).
+  - Exposes 33 tools, 3 resources (`mygopia://status`, `mygopia://repos`, `mygopia://settings`), and 3 confirmation-gated operational prompts (`backup_health_check`, `safe_restore_workflow`, `configure_backup_policy`).
+  - Added an **AI / MCP & CLI Integration** card in Settings with a Full / Read-Only mode toggle, detected CLI path copy, and one-click MCP JSON config copy.
+- **Command Palette (`⌘K` / `⌘⇧P`) with Instant Global Search (`internal/app/command_palette.go`)**:
+  - Fuzzy-search views, actions, repository switches, and live indexed historical files/folders right from `⌘K`.
+  - Pressing `Enter` on any search term jumps directly to **Global Search** with the query pre-filled (or directly opens the selected file's version history inspector).
+- **Persistent Task History & Logs (`internal/kopia/task_history.go`)**:
+  - Secret-redacted backup, restore, and maintenance tasks and log streams are persisted per repository (up to 200 tasks / 2,000 log entries) and remain inspectable across app restarts.
+- **Unified Non-Native Popover Controls, Calendar Snapshot Picker & Pagination (`internal/app/view_diff.go`, `internal/app/view_snapshots.go`, `internal/app/theme.go`)**:
+  - Replaced mixed native/custom dropdowns with unified MyGo `PopoverMenu` controls across all views.
+  - Added a 2-pane Calendar + Snapshot Picker popover in Snapshot Diff, a compact single-row Diff summary strip, and an enhanced pagination bar with per-page size selector (`50`–`1000`) and direct page jump.
+  - Added disk-persisted startup cache hydration (`repo_state_cache.json` + up to 500 cached snapshots per source) with non-blocking dimmed connecting state and a non-intrusive macOS Full Disk Access status banner.
+
+### Changed
+- **MyGo `v1.0.0-beta.13` & Visual Polish (`go.mod`, `internal/app/`)**:
+  - Upgraded to `github.com/egoist/mygo v1.0.0-beta.13`, `mela 0.2.3` governance (`42` scopes / `215` refs), and expanded all 7 locale catalogs to 553 messages.
+  - Refined optical vertical text centering in badges/buttons, moved the Snapshot Directory Path Bar onto the file browser header below filters, and excluded internal `Repository / Open` lifecycle tasks from active task counts.
+
+### Fixed
+- **GUI Quit Deadlock with Active IPC Clients (`internal/service/ipc.go`)**: Tracked and forcibly closed active client sockets on `IPCServer.Close()` with a bounded shutdown wait so long-lived MCP processes never block quitting the desktop app.
+- **Command Palette Theme Toggle & Empty-State Height Jump (`internal/app/command_palette.go`)**: Synced `settingsThemeSeg` on `⌘K` light/dark toggle and prevented empty-result height jumps via the always-available Global Search jump action.
+
 ## [0.3.3] - 2026-11-16
 
 ### Added

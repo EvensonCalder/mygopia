@@ -28,6 +28,8 @@
 - **Cross-Snapshot Global Search**: Incrementally indexes Kopia's content-addressed directory DAG to search files, deleted items, and version history across snapshots.
 - **Snapshot & Local Folder Diff**: Compare any two historical snapshots or preview uncommitted changes in a local folder (respecting `.kopiaignore` and `CACHEDIR.TAG`).
 - **Full Backup Lifecycle**: Manage sources, retention & schedule policies, snapshot mounts, selective/archive restores, bandwidth throttling, repository maintenance, and notifications.
+- **Command Palette (`⌘K`) & Instant File Search**: Fuzzy-jump across views, actions, repositories, and indexed files, or press `Enter` on any query to jump straight to Global Search.
+- **CLI & Official MCP Server (`mygopia mcp`)**: Single-binary CLI (`status`, `repo`, `source`, `backup`, `snapshot`, `restore`, `policy`, `search`, `diff`, `task`, `maintenance`, `config`) and official Go SDK stdio MCP server (`--read-only` supported) sharing live GUI state via single-user local IPC, plus persistent task & log history across restarts.
 - **Appearance & Languages**: Light / Dark / System theme, 7 accent colors, UI scaling, optional menu bar / system tray icon, and 7 languages (`English`, `简体中文`, `繁體中文`, `日本語`, `Français`, `Deutsch`, `Español`).
 
 ## Prerequisites
@@ -71,7 +73,8 @@ Download the latest package from [Releases](https://github.com/EvensonCalder/myg
 
 1. Install `kopia` (and `rclone` if needed).
 2. Launch **Mygopia** — existing Kopia `repository*.config` profiles in your default Kopia config directory are discovered automatically, or click **`+`** in the sidebar to connect/create a repository.
-3. Add a local folder in **Backups**, configure retention/schedules in **Policies**, and use **Search** (`⌘F` / `Ctrl+F`) or **Snapshot Diff** to inspect file history.
+3. Add a local folder in **Backups**, configure retention/schedules in **Policies**, and use **Command Palette** (`⌘K` / `Ctrl+K`), **Search** (`⌘F` / `Ctrl+F`), or **Snapshot Diff** to inspect file history.
+4. For CLI or AI / MCP integration, open **Settings → AI / MCP & CLI Integration** to copy the ready-to-paste `mcpServers` JSON snippet (or run `mygopia help` / `mygopia mcp`).
 
 ## Build from Source
 

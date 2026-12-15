@@ -6,7 +6,8 @@ It compiles with zero CGO and links only the following permissive open-source Go
 
 | Module | Version | License |
 | --- | --- | --- |
-| [`github.com/egoist/mygo`](https://github.com/egoist/mygo) | `v0.9.1` | MIT |
+| [`github.com/egoist/mygo`](https://github.com/egoist/mygo) | `v1.0.0-beta.13` | MIT |
+| [`github.com/modelcontextprotocol/go-sdk`](https://github.com/modelcontextprotocol/go-sdk) | `v1.9.1` | MIT |
 | [`go.etcd.io/bbolt`](https://github.com/etcd-io/bbolt) | `v1.5.0` | MIT |
 | [`github.com/klauspost/compress`](https://github.com/klauspost/compress) | `v1.20.4` | BSD-3-Clause |
 | [`github.com/hashicorp/golang-lru/v2`](https://github.com/hashicorp/golang-lru) | `v2.0.7` | MPL-2.0 |

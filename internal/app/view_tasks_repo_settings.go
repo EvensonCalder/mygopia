@@ -1,5 +1,5 @@
 // @scope.file app.view_tasks_repo_settings
-// @hash sha256:17b60e24ac96b9ad
+// @hash sha256:c59bcac763cba6fe
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
@@ -13,7 +13,7 @@
 // @ref default app.command_palette sha256:5c37de0303a0f7ee
 // @ref default app.fda_darwin sha256:ed322570bf45fcfc
 // @ref default app.fda_other sha256:4d634706dad1b06e
-// @ref default app.core sha256:e985560c484d1728
+// @ref default app.core sha256:eeb7ee4fa08cb614
 // @ref default app.locale sha256:0ce2d55e5d85d9b3
 // @ref default app.signals sha256:97e939efffd20a9f
 // @ref default app.theme sha256:4dcb782a392be18d
@@ -1427,6 +1427,10 @@ func (a *App) renderSettingsView() {
 				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 					ui.Text(locales.AboutMygopia()).Style(s.FontSize(14), s.FontWeight(600))
 					pillBadge("v"+AppVersion+" · MIT", false)
+					ui.Spacer()
+					ui.Link("GitHub ↗", "https://github.com/EvensonCalder/mygopia").Style(s.FontSize(12.5))
+					ui.Text("·").Style(s.FontSize(12.5), s.TextColor(p.muted))
+					ui.Link("Changelog ↗", "https://github.com/EvensonCalder/mygopia/blob/main/CHANGELOG.md").Style(s.FontSize(12.5))
 				})
 				if a.userDataDir != "" {
 					kvRow(locales.DataDirectory(), filepath.Clean(a.userDataDir))

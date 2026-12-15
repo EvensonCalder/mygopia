@@ -1,7 +1,7 @@
 // @scope.file cmd.main
 // @hash sha256:395d9733722a55dc
 // @implements spec.architecture sha256:4ebf85bc431921b3
-// @ref default app.core sha256:e985560c484d1728
+// @ref default app.core sha256:eeb7ee4fa08cb614
 // @ref default cli.runner sha256:ab3ac3c8862786c9
 // Single-binary entrypoint dispatching no-arg invocations to the desktop GUI and subcommands to CLI/MCP.
 

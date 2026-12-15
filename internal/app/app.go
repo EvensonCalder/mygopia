@@ -1,5 +1,5 @@
 // @scope.file app.core
-// @hash sha256:e985560c484d1728
+// @hash sha256:eeb7ee4fa08cb614
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
@@ -25,7 +25,7 @@
 // @ref default app.view_policies sha256:a1508ddf3101c100
 // @ref default app.view_search sha256:ce9aefb500a4869a
 // @ref default app.view_snapshots sha256:1ea6208991e5b279
-// @ref default app.view_tasks_repo_settings sha256:17b60e24ac96b9ad
+// @ref default app.view_tasks_repo_settings sha256:c59bcac763cba6fe
 // Root retained signal-driven desktop application controller, window/tray lifecycle, and two-phase repository refresh.
 
 package app
@@ -479,7 +479,7 @@ func (a *App) SeedSnapshotsAndEntries(sourceStr string, snaps []*kopia.Snapshot,
 }
 
 // AppVersion is the current application version of Mygopia.
-const AppVersion = "0.3.3"
+const AppVersion = "0.4.0"
 
 // RunDesktop launches the native desktop application window, menus, tray, and lifecycle hooks.
 func RunDesktop() error {
