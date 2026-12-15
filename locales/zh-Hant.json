@@ -526,5 +526,8 @@
   "connectingToRepository": "正在連線儲存庫…",
   "establishingStorageConnectionHint": "正在啟動本機 Kopia 引擎並連線儲存後端，等待期間仍可使用「全域搜尋」或檢視「任務與日誌」。",
   "repositoryConnectionTimedOut": "儲存後端回應逾時，請檢查網路連線或憑證後重試。",
-  "retryConnection": "重試連線"
+  "retryConnection": "重試連線",
+  "itemsPerPage": "{count, number, ::group-off} 項/頁",
+  "pageNumberPlaceholder": "頁碼",
+  "goToPage": "跳轉"
 }

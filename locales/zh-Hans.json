@@ -526,5 +526,8 @@
   "connectingToRepository": "正在连接仓库…",
   "establishingStorageConnectionHint": "正在启动本地 Kopia 引擎并连接存储后端，等待期间仍可使用「全局搜索」或查看「任务与日志」。",
   "repositoryConnectionTimedOut": "存储后端响应超时，请检查网络连接或凭据后重试。",
-  "retryConnection": "重试连接"
+  "retryConnection": "重试连接",
+  "itemsPerPage": "{count, number, ::group-off} 条/页",
+  "pageNumberPlaceholder": "页码",
+  "goToPage": "跳转"
 }

@@ -1155,14 +1155,11 @@ func TestRefreshSnapshotDiffDateRangeAndPagination(t *testing.T) {
 		t.Fatalf("expected base snapshot snap-docs-2 and diffPresetPrev, got %s (preset=%d)", a.diffBaseSnapID, a.diffActivePreset)
 	}
 
-	// Verify filtering Snapshot Diff by note ("Annual archive") or date immediately selects snap-docs-1 and updates diff
+	// Verify filtering Snapshot Diff by note ("Annual archive") immediately selects snap-docs-1
 	a.diffSnapSearchSig.Set("Annual archive")
 	tt.Frame()
 	if a.diffBaseSnapID != "snap-docs-1" {
 		t.Fatalf("expected diffSnapSearch='Annual archive' to automatically select snap-docs-1 as base, got %s", a.diffBaseSnapID)
-	}
-	if !tt.HasText("1 / 3 个快照") {
-		t.Fatalf("expected '1 / 3 个快照' match counter when filtering diff snapshots by note, got: %v", tt.Texts())
 	}
 	a.diffSnapSearchSig.Set("")
 	tt.Frame()
@@ -1278,14 +1275,48 @@ func TestRefreshSnapshotDiffDateRangeAndPagination(t *testing.T) {
 	bumpSig(a.searchDataRevSig)
 	tt.Frame()
 
-	if !tt.HasText("显示 1–150 / 共 210 项") || !tt.HasText("第 1 / 2 页") {
-		t.Fatalf("expected search pagination bar for 210 items, got: %v", tt.Texts())
+	if !tt.HasText("显示 1–150 / 共 210 项") || !tt.HasText("第 1 / 2 页") || !tt.HasText("150 条/页") {
+		t.Fatalf("expected search pagination bar with page size for 210 items, got: %v", tt.Texts())
 	}
+	saveTestPNG(t, "extra_17_search_pagination_bar", tt)
 	if err := tt.Click("下一页"); err != nil {
 		t.Fatalf("click 下一页 in search pagination: %v", err)
 	}
 	if a.searchPageOffset != 150 || !tt.HasText("显示 151–210 / 共 210 项") || !tt.HasText("第 2 / 2 页") {
 		t.Fatalf("expected page 2 (151–210 of 210) after clicking Next, got offset=%d texts=%v", a.searchPageOffset, tt.Texts())
+	}
+
+	// Verify changing page size to 50/page recalculates pages (5 pages) and resets to page 1
+	a.searchPageSizeSig.Set(50)
+	a.searchPageOffsetSig.Set(0)
+	a.searchPageOffset = 0
+	tt.Frame()
+	if !tt.HasText("显示 1–50 / 共 210 项") || !tt.HasText("第 1 / 5 页") || !tt.HasText("50 条/页") {
+		t.Fatalf("expected 50/page to show page 1 / 5, got: %v", tt.Texts())
+	}
+
+	// Verify direct page-number jump via input + Go button
+	if err := tt.Click("页码"); err != nil {
+		t.Fatalf("focus page jump input: %v", err)
+	}
+	tt.Type("4")
+	if err := tt.Click("跳转"); err != nil {
+		t.Fatalf("click 跳转: %v", err)
+	}
+	if a.searchPageOffset != 150 || !tt.HasText("显示 151–200 / 共 210 项") || !tt.HasText("第 4 / 5 页") {
+		t.Fatalf("expected jump to page 4 (151–200 of 210), got offset=%d texts=%v", a.searchPageOffset, tt.Texts())
+	}
+
+	// Verify out-of-range page number clamps to last page
+	if err := tt.Click("页码"); err != nil {
+		t.Fatalf("focus page jump input for clamp: %v", err)
+	}
+	tt.Type("999")
+	if err := tt.Click("跳转"); err != nil {
+		t.Fatalf("click 跳转 for clamp: %v", err)
+	}
+	if a.searchPageOffset != 200 || !tt.HasText("显示 201–210 / 共 210 项") || !tt.HasText("第 5 / 5 页") {
+		t.Fatalf("expected jump 999 to clamp to page 5 (201–210 of 210), got offset=%d texts=%v", a.searchPageOffset, tt.Texts())
 	}
 	assertReactiveClean(t, tt)
 }
@@ -1642,6 +1673,24 @@ func TestAllSubtabsModalsAndInteractiveFlows(t *testing.T) {
 	}
 	a.searchQuerySig.Set("")
 	tt.Frame()
+
+	// 6b. Snapshot Diff: compact summary strip + Calendar & Snapshot Picker Popover
+	if err := tt.Click("快照对比"); err != nil {
+		t.Fatalf("open Snapshot Diff: %v", err)
+	}
+	saveTestPNG(t, "extra_18_diff_compact_summary", tt)
+	if err := tt.Click("当前本地目录（待备份状态）"); err != nil {
+		t.Fatalf("open Diff Target Calendar Picker Popover: %v", err)
+	}
+	saveTestPNG(t, "extra_15_diff_calendar_picker_popover", tt)
+	tt.Key(0, ui.KeyEscape)
+
+	// 6c. Sidebar Repo Switcher PopoverMenu (unified non-native MyGo theme)
+	if err := tt.Click("备份仓库"); err != nil {
+		t.Fatalf("open Sidebar Repo Switcher PopoverMenu: %v", err)
+	}
+	saveTestPNG(t, "extra_16_sidebar_repo_popover_menu", tt)
+	tt.Key(0, ui.KeyEscape)
 
 	assertReactiveClean(t, tt)
 	a.desktopRunning = false

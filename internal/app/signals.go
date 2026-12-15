@@ -1,9 +1,9 @@
 // @scope.file app.signals
-// @hash sha256:0be1f28dd5b20172
+// @hash sha256:049977b3c317000e
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
-// @ref default app.core sha256:4b20b4583728fa8f
+// @ref default app.core sha256:af54835ed886638c
 // @ref default app.locale sha256:0ce2d55e5d85d9b3
 // Reactive MyGo 1.0 signal registry, change-only watch helpers, form field bindings, and async file/directory pickers.
 
@@ -70,6 +70,7 @@ type appSignals struct {
 	browserDateFromTextSig *ui.Signal[string]
 	browserDateToTextSig   *ui.Signal[string]
 	browserPageOffsetSig   *ui.Signal[int]
+	browserPageSizeSig     *ui.Signal[int]
 	browserSelectedKeySig  *ui.Signal[string]
 	browserSortSig         *ui.Signal[ui.SortOrder]
 	snapDataRevSig         *ui.Signal[uint64]
@@ -91,6 +92,7 @@ type appSignals struct {
 	searchExcludeExtsSig   *ui.Signal[string]
 	searchShowAdvancedSig  *ui.Signal[bool]
 	searchPageOffsetSig    *ui.Signal[int]
+	searchPageSizeSig      *ui.Signal[int]
 	searchSelectedKeySig   *ui.Signal[string]
 	searchSortSig          *ui.Signal[ui.SortOrder]
 	searchDetailSplitSig   *ui.Signal[float32]
@@ -116,6 +118,7 @@ type appSignals struct {
 	diffSelectedKeySig  *ui.Signal[string]
 	diffSortSig         *ui.Signal[ui.SortOrder]
 	diffPageOffsetSig   *ui.Signal[int]
+	diffPageSizeSig     *ui.Signal[int]
 	diffDataRevSig      *ui.Signal[uint64]
 
 	// Policies Studio
@@ -178,6 +181,7 @@ func (a *App) initSignals() {
 	a.browserDateFromTextSig = ui.NewSignal("")
 	a.browserDateToTextSig = ui.NewSignal("")
 	a.browserPageOffsetSig = ui.NewSignal(0)
+	a.browserPageSizeSig = ui.NewSignal(defaultTablePageSize)
 	a.browserSelectedKeySig = ui.NewSignal("")
 	a.browserSortSig = ui.NewSignal(a.browserSort)
 	a.snapDataRevSig = ui.NewSignal(uint64(0))
@@ -198,6 +202,7 @@ func (a *App) initSignals() {
 	a.searchExcludeExtsSig = ui.NewSignal("")
 	a.searchShowAdvancedSig = ui.NewSignal(false)
 	a.searchPageOffsetSig = ui.NewSignal(0)
+	a.searchPageSizeSig = ui.NewSignal(defaultTablePageSize)
 	a.searchSelectedKeySig = ui.NewSignal("")
 	a.searchSortSig = ui.NewSignal(a.searchSort)
 	a.searchDetailSplitSig = ui.NewSignal(a.searchDetailSplit)
@@ -222,6 +227,7 @@ func (a *App) initSignals() {
 	a.diffSelectedKeySig = ui.NewSignal("")
 	a.diffSortSig = ui.NewSignal(a.diffSort)
 	a.diffPageOffsetSig = ui.NewSignal(0)
+	a.diffPageSizeSig = ui.NewSignal(defaultTablePageSize)
 	a.diffDataRevSig = ui.NewSignal(uint64(0))
 
 	a.policySplitWidthSig = ui.NewSignal(a.policySplitWidth)

@@ -526,5 +526,8 @@
   "connectingToRepository": "Connecting to repository…",
   "establishingStorageConnectionHint": "Starting local Kopia engine and connecting to storage backend. You can still use Search or view Logs while waiting.",
   "repositoryConnectionTimedOut": "Storage backend took too long to respond. Check your network connection or credentials and retry.",
-  "retryConnection": "Retry Connection"
+  "retryConnection": "Retry Connection",
+  "itemsPerPage": "{count, number, ::group-off} / page",
+  "pageNumberPlaceholder": "Page",
+  "goToPage": "Go"
 }

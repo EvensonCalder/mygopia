@@ -1,5 +1,5 @@
 // @scope.file app.view_search
-// @hash sha256:4e92429cc34bc05a
+// @hash sha256:1706f9bd7ebc15af
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
@@ -8,12 +8,12 @@
 // @ref default index.search sha256:dee0e6b0225186a9
 // @ref default kopia.manager sha256:332d271a00525eae
 // @ref default kopia.types sha256:06dd81559d688041
-// @ref default app.core sha256:4b20b4583728fa8f
+// @ref default app.core sha256:af54835ed886638c
 // @ref default app.icons sha256:639721f195807998
-// @ref default app.signals sha256:0be1f28dd5b20172
+// @ref default app.signals sha256:049977b3c317000e
 // @ref default app.theme sha256:a48a3ed3a37a7f99
-// @ref default app.view_diff sha256:b282549bfa2d04b5
-// @ref default app.view_snapshots sha256:163afbc0f55f66c9
+// @ref default app.view_diff sha256:d14c18e33f11fc4e
+// @ref default app.view_snapshots sha256:3e336293f668144f
 // Cross-repository file/folder version search view with version history inspection and one-click restore.
 
 package app
@@ -83,6 +83,7 @@ func (a *App) computeSearchResult(
 	excludeExts string,
 	sortOrder ui.SortOrder,
 	pageOffset int,
+	pageSize int,
 ) index.Result {
 	if a.indexer == nil {
 		return index.Result{}
@@ -170,6 +171,9 @@ func (a *App) computeSearchResult(
 		sortBy = index.SortSize
 	}
 
+	if pageSize <= 0 {
+		pageSize = defaultTablePageSize
+	}
 	q := index.Query{
 		Text:         query,
 		RepoID:       repoScope,
@@ -188,7 +192,7 @@ func (a *App) computeSearchResult(
 		SortBy:       sortBy,
 		SortDesc:     sortOrder.Descending,
 		Offset:       pageOffset,
-		Limit:        defaultTablePageSize,
+		Limit:        pageSize,
 	}
 	res := a.indexer.Search(q)
 	if pageOffset > 0 && len(res.Items) == 0 && res.TotalMatched > 0 {
@@ -403,6 +407,7 @@ func (a *App) renderSearchView() {
 			a.searchExcludeExtsSig.Get(),
 			a.searchSortSig.Get(),
 			a.searchPageOffsetSig.Get(),
+			a.searchPageSizeSig.Get(),
 		)
 	}, nil)
 
@@ -795,7 +800,7 @@ func (a *App) renderSearchView() {
 							tbl.Rows.KeepAccent()
 						}).Style(s.Grow(1), s.Padding(0))
 
-						renderPaginationBar("search", a.searchPageOffsetSig, defaultTablePageSize, func() int {
+						renderPaginationBar("search", a.searchPageOffsetSig, a.searchPageSizeSig, func() int {
 							return searchResultMemo.Get().TotalMatched
 						}, func(next int) {
 							a.searchPageOffset = next

@@ -526,5 +526,8 @@
   "connectingToRepository": "Conectando al repositorio…",
   "establishingStorageConnectionHint": "Iniciando el motor Kopia local y conectando al almacenamiento. Mientras tanto puede usar la Búsqueda o ver los Registros.",
   "repositoryConnectionTimedOut": "El almacenamiento tardó demasiado en responder. Verifique su conexión de red o credenciales y vuelva a intentarlo.",
-  "retryConnection": "Reintentar conexión"
+  "retryConnection": "Reintentar conexión",
+  "itemsPerPage": "{count, number, ::group-off} / pág.",
+  "pageNumberPlaceholder": "Pág.",
+  "goToPage": "Ir"
 }

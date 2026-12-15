@@ -9,13 +9,13 @@
 // @ref default kopia.manager sha256:332d271a00525eae
 // @ref default kopia.types sha256:06dd81559d688041
 // @ref default app.cache sha256:6e5e1b91e6872ef4
-// @ref default app.core sha256:4b20b4583728fa8f
-// @ref default app.signals sha256:0be1f28dd5b20172
+// @ref default app.core sha256:af54835ed886638c
+// @ref default app.signals sha256:049977b3c317000e
 // @ref default app.theme sha256:a48a3ed3a37a7f99
 // @ref default app.view_connect sha256:09aab3e63b0eb131
-// @ref default app.view_diff sha256:b282549bfa2d04b5
+// @ref default app.view_diff sha256:d14c18e33f11fc4e
 // @ref default app.view_policies sha256:6b5f9d2f219d09b3
-// @ref default app.view_snapshots sha256:163afbc0f55f66c9
+// @ref default app.view_snapshots sha256:3e336293f668144f
 // Backups dashboard view rendering repository summary metrics, backup sources, and snapshot/pause/delete actions.
 
 package app

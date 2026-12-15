@@ -526,5 +526,8 @@
   "connectingToRepository": "Verbindung zum Repository wird hergestellt…",
   "establishingStorageConnectionHint": "Lokale Kopia-Engine wird gestartet und mit dem Speicher verbunden. Währenddessen können Sie Suche oder Protokolle nutzen.",
   "repositoryConnectionTimedOut": "Zeitüberschreitung beim Verbinden mit dem Speicher. Bitte Netzwerkverbindung oder Zugangsdaten prüfen und erneut versuchen.",
-  "retryConnection": "Erneut versuchen"
+  "retryConnection": "Erneut versuchen",
+  "itemsPerPage": "{count, number, ::group-off} / Seite",
+  "pageNumberPlaceholder": "Seite",
+  "goToPage": "Los"
 }

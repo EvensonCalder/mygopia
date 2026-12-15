@@ -526,5 +526,8 @@
   "connectingToRepository": "リポジトリに接続中…",
   "establishingStorageConnectionHint": "ローカルの Kopia エンジンを起動しストレージへ接続しています。待機中も「検索」や「タスクとログ」を利用できます。",
   "repositoryConnectionTimedOut": "ストレージの応答がタイムアウトしました。ネットワーク接続や認証情報を確認して再試行してください。",
-  "retryConnection": "再試行"
+  "retryConnection": "再試行",
+  "itemsPerPage": "{count, number, ::group-off} 件/頁",
+  "pageNumberPlaceholder": "ページ",
+  "goToPage": "移動"
 }

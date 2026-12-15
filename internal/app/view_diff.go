@@ -1,5 +1,5 @@
 // @scope.file app.view_diff
-// @hash sha256:b282549bfa2d04b5
+// @hash sha256:d14c18e33f11fc4e
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
@@ -11,12 +11,12 @@
 // @ref default kopia.manager sha256:332d271a00525eae
 // @ref default kopia.types sha256:06dd81559d688041
 // @ref default app.cache sha256:6e5e1b91e6872ef4
-// @ref default app.core sha256:4b20b4583728fa8f
+// @ref default app.core sha256:af54835ed886638c
 // @ref default app.icons sha256:639721f195807998
-// @ref default app.signals sha256:0be1f28dd5b20172
+// @ref default app.signals sha256:049977b3c317000e
 // @ref default app.theme sha256:a48a3ed3a37a7f99
 // @ref default app.view_policies sha256:6b5f9d2f219d09b3
-// @ref default app.view_snapshots sha256:163afbc0f55f66c9
+// @ref default app.view_snapshots sha256:3e336293f668144f
 // Snapshot-to-snapshot and snapshot-to-local-folder comparison view with inline LCS line diff preview.
 
 package app
@@ -229,14 +229,24 @@ func renderDateRangeInputs(
 	})
 }
 
-// renderPaginationBar renders a reactive page navigation footer whenever total > pageSize.
-func renderPaginationBar(keyPrefix string, offsetSig *ui.Signal[int], pageSize int, totalFn func() int, onPageChange func(int)) {
-	if pageSize <= 0 {
-		pageSize = defaultTablePageSize
-	}
+var tablePageSizeOptions = []string{"50", "100", "150", "300", "500", "1000"}
+
+// renderPaginationBar renders a reactive page navigation footer with page-size selector and direct page-number jump.
+func renderPaginationBar(keyPrefix string, offsetSig *ui.Signal[int], pageSizeSig *ui.Signal[int], totalFn func() int, onPageChange func(int)) {
 	p := paletteOf()
 
-	clampedOffset := func() (off, total, maxOffset int) {
+	currentPageSize := func() int {
+		ps := defaultTablePageSize
+		if pageSizeSig != nil {
+			if v := pageSizeSig.Get(); v > 0 {
+				ps = v
+			}
+		}
+		return ps
+	}
+
+	clampedOffset := func() (off, total, maxOffset, pageSize int) {
+		pageSize = currentPageSize()
 		total = totalFn()
 		off = offsetSig.Get()
 		maxOffset = max(0, ((total-1)/pageSize)*pageSize)
@@ -246,50 +256,131 @@ func renderPaginationBar(keyPrefix string, offsetSig *ui.Signal[int], pageSize i
 		if off < 0 {
 			off = 0
 		}
-		return off, total, maxOffset
+		return off, total, maxOffset, pageSize
 	}
 
 	ui.Show(func() bool {
 		total := totalFn()
-		return total > pageSize || offsetSig.Get() > 0
+		ps := currentPageSize()
+		return total > ps || total > 50 || offsetSig.Get() > 0 || ps != defaultTablePageSize
 	}, func() {
-		ui.Row().Key(keyPrefix+"-pager").Style(style.Align(style.Center), style.Gap(8), style.Padding(2, 2, 0, 2)).Children(func() {
+		initPS := defaultTablePageSize
+		if pageSizeSig != nil && pageSizeSig.Peek() > 0 {
+			initPS = pageSizeSig.Peek()
+		}
+		pageSizeStrSig := ui.NewSignal(strconv.Itoa(initPS))
+		jumpTextSig := ui.NewSignal("")
+
+		watchChange(pageSizeStrSig.Get, func(val, prev string) {
+			if val == prev || pageSizeSig == nil {
+				return
+			}
+			if n, err := strconv.Atoi(val); err == nil && n > 0 && n != pageSizeSig.Peek() {
+				pageSizeSig.Set(n)
+				offsetSig.Set(0)
+				if onPageChange != nil {
+					onPageChange(0)
+				}
+			}
+		})
+		if pageSizeSig != nil {
+			watchChange(pageSizeSig.Get, func(n, prev int) {
+				if n > 0 && n != prev {
+					s := strconv.Itoa(n)
+					if pageSizeStrSig.Peek() != s {
+						pageSizeStrSig.Set(s)
+					}
+				}
+			})
+		}
+
+		applyJump := func() {
+			raw := strings.TrimSpace(jumpTextSig.Peek())
+			if raw == "" {
+				return
+			}
+			targetPage, err := strconv.Atoi(raw)
+			if err != nil {
+				return
+			}
+			ps := defaultTablePageSize
+			if pageSizeSig != nil && pageSizeSig.Peek() > 0 {
+				ps = pageSizeSig.Peek()
+			}
+			total := totalFn()
+			totalPages := max(1, (total+ps-1)/ps)
+			if targetPage < 1 {
+				targetPage = 1
+			}
+			if targetPage > totalPages {
+				targetPage = totalPages
+			}
+			next := (targetPage - 1) * ps
+			offsetSig.Set(next)
+			jumpTextSig.Set("")
+			if onPageChange != nil {
+				onPageChange(next)
+			}
+		}
+
+		ui.Row().Key(keyPrefix+"-pager").Style(style.Align(style.Center), style.Wrap(true), style.Gap(6), style.Padding(2, 2, 0, 2)).Children(func() {
 			ui.Text(func() string {
-				off, total, _ := clampedOffset()
+				off, total, _, ps := clampedOffset()
 				if total <= 0 {
 					return locales.ShowingRangeOfTotal(0, 0, 0)
 				}
-				return locales.ShowingRangeOfTotal(off+1, min(total, off+pageSize), total)
-			}).Style(style.FontSize(11.5), style.FontFeatures("tnum"), style.TextColor(p.muted))
+				return locales.ShowingRangeOfTotal(off+1, min(total, off+ps), total)
+			}).Style(style.FontSize(11.5), style.FontFeatures("tnum"), style.TextColor(p.muted), style.SingleLine(true))
+
 			ui.Spacer()
-			compactButton(locales.Prev()).Disabled(func() bool {
-				off, _, _ := clampedOffset()
+
+			if pageSizeSig != nil {
+				ui.SelectNamed(pageSizeStrSig, tablePageSizeOptions, func(v string) string {
+					if n, err := strconv.Atoi(v); err == nil && n > 0 {
+						return locales.ItemsPerPage(n)
+					}
+					return v
+				}).Key(keyPrefix + "-page-size").Style(style.MinWidth(0), style.Width(120))
+			}
+
+			compactButton(locales.Prev()).Key(keyPrefix + "-page-prev").Disabled(func() bool {
+				off, _, _, _ := clampedOffset()
 				return off <= 0
 			}).OnClick(func() {
-				off, _, _ := clampedOffset()
-				next := max(0, off-pageSize)
+				off, _, _, ps := clampedOffset()
+				next := max(0, off-ps)
 				offsetSig.Set(next)
 				if onPageChange != nil {
 					onPageChange(next)
 				}
 			})
+
 			ui.Text(func() string {
-				off, total, _ := clampedOffset()
-				curPage := (off / pageSize) + 1
-				totalPages := max(1, (total+pageSize-1)/pageSize)
+				off, total, _, ps := clampedOffset()
+				curPage := (off / ps) + 1
+				totalPages := max(1, (total+ps-1)/ps)
 				return locales.PageOfTotal(curPage, totalPages)
-			}).Style(style.FontSize(11.5), style.FontFeatures("tnum"), style.TextColor(p.muted))
-			compactButton(locales.Next()).Disabled(func() bool {
-				off, total, _ := clampedOffset()
-				return off+pageSize >= total
+			}).Style(style.FontSize(11.5), style.FontFeatures("tnum"), style.TextColor(p.muted), style.SingleLine(true))
+
+			compactButton(locales.Next()).Key(keyPrefix + "-page-next").Disabled(func() bool {
+				off, total, _, ps := clampedOffset()
+				return off+ps >= total
 			}).OnClick(func() {
-				off, _, maxOffset := clampedOffset()
-				next := min(maxOffset, off+pageSize)
+				off, _, maxOffset, ps := clampedOffset()
+				next := min(maxOffset, off+ps)
 				offsetSig.Set(next)
 				if onPageChange != nil {
 					onPageChange(next)
 				}
 			})
+
+			ui.TextInput(jumpTextSig).
+				Placeholder(locales.PageNumberPlaceholder()).
+				OnSubmit(applyJump).
+				Key(keyPrefix + "-page-jump").
+				Style(style.Width(54), style.MinWidth(0))
+
+			compactButton(locales.GoToPage()).Key(keyPrefix + "-page-go").OnClick(applyJump)
 		})
 	})
 }
@@ -1081,17 +1172,18 @@ func formatSnapshotOptionLabels(snaps []*kopia.Snapshot) []string {
 }
 
 type diffCandidateSet struct {
-	localDir        string
-	hasLocal        bool
-	isTargetLocal   bool
-	years           []string
-	hasSnapFilter   bool
-	matchedSnaps    []*kopia.Snapshot
-	baseCandidates  []*kopia.Snapshot
-	baseLabels      map[string]string
-	baseIDs         []string
-	targetOptionIDs []string
-	targetLabels    map[string]string
+	localDir         string
+	hasLocal         bool
+	isTargetLocal    bool
+	years            []string
+	hasSnapFilter    bool
+	matchedSnaps     []*kopia.Snapshot
+	baseCandidates   []*kopia.Snapshot
+	baseLabels       map[string]string
+	baseIDs          []string
+	targetCandidates []*kopia.Snapshot
+	targetOptionIDs  []string
+	targetLabels     map[string]string
 }
 
 func (a *App) computeDiffCandidates() diffCandidateSet {
@@ -1161,18 +1253,242 @@ func (a *App) computeDiffCandidates() diffCandidateSet {
 	}
 
 	return diffCandidateSet{
-		localDir:        localDir,
-		hasLocal:        hasLocal,
-		isTargetLocal:   isTargetLocal,
-		years:           years,
-		hasSnapFilter:   hasSnapFilter,
-		matchedSnaps:    matchedSnaps,
-		baseCandidates:  baseCandidates,
-		baseLabels:      baseLabels,
-		baseIDs:         baseIDs,
-		targetOptionIDs: targetOptionIDs,
-		targetLabels:    targetLabels,
+		localDir:         localDir,
+		hasLocal:         hasLocal,
+		isTargetLocal:    isTargetLocal,
+		years:            years,
+		hasSnapFilter:    hasSnapFilter,
+		matchedSnaps:     matchedSnaps,
+		baseCandidates:   baseCandidates,
+		baseLabels:       baseLabels,
+		baseIDs:          baseIDs,
+		targetCandidates: targetSnapCandidates,
+		targetOptionIDs:  targetOptionIDs,
+		targetLabels:     targetLabels,
 	}
+}
+
+func sameLocalDay(a, b time.Time) bool {
+	la, lb := a.Local(), b.Local()
+	return la.Year() == lb.Year() && la.Month() == lb.Month() && la.Day() == lb.Day()
+}
+
+// renderDiffSnapshotPicker renders a Select-styled trigger button that opens a two-pane
+// Calendar + Snapshot list Popover so picking among hundreds/thousands of snapshots stays effortless.
+func (a *App) renderDiffSnapshotPicker(
+	key string,
+	selectedIDSig *ui.Signal[string],
+	candidatesFn func() []*kopia.Snapshot,
+	labelFn func(id string) string,
+	includeLocalFn func() bool,
+) {
+	p := paletteOf()
+	openSig := ui.NewSignal(false)
+
+	currentLabel := func() string {
+		id := selectedIDSig.Get()
+		if lb := labelFn(id); lb != "" {
+			return lb
+		}
+		return "—"
+	}
+
+	trigger := ui.ButtonBase().Key(key).
+		Label(currentLabel).
+		Tooltip(currentLabel).
+		Style(
+			style.Grow(1), style.MinWidth(0), style.Height(30), style.Padding(0, 10), style.Radius(7),
+			style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8),
+			style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(p.border),
+			style.Hover(style.Background(style.Palette.SurfaceHover)),
+		).
+		Children(func() {
+			ui.Text(currentLabel).Style(style.FontSize(12.5), style.FontFeatures("tnum"), style.Grow(1), style.SingleLine(true))
+			ui.Icon(iconChevronDown).Style(style.FontSize(13.5), style.TextColor(p.muted), style.NoShrink(true))
+		})
+	trigger.OnClick(func() {
+		openSig.Set(!openSig.Peek())
+	})
+
+	ui.Popover(trigger, openSig, func(panel ui.Element) {
+		panel.Style(style.Padding(12), style.Radius(10), style.Background(p.cardBg), style.BorderWidth(1), style.BorderColor(p.border))
+
+		cands := ui.Untrack(candidatesFn)
+		initDay := time.Now()
+		curID := selectedIDSig.Peek()
+		foundCur := false
+		for _, sn := range cands {
+			if sn != nil && sn.ID == curID && !sn.StartTime.IsZero() {
+				initDay = sn.StartTime.Local()
+				foundCur = true
+				break
+			}
+		}
+		if !foundCur && len(cands) > 0 && cands[0] != nil && !cands[0].StartTime.IsZero() {
+			initDay = cands[0].StartTime.Local()
+		}
+
+		daySig := ui.NewSignal(initDay)
+		filterByDaySig := ui.NewSignal(len(cands) > 12)
+		querySig := ui.NewSignal("")
+
+		ui.Row().Style(style.Width(544), style.Gap(12), style.Align(style.Start)).Children(func() {
+			// Left Pane: Calendar month/year date jumper
+			ui.Column().Style(style.Width(240), style.NoShrink(true), style.Gap(8)).Children(func() {
+				ui.Calendar(daySig).OnChoose(func(day time.Time) {
+					daySig.Set(day)
+					filterByDaySig.Set(true)
+				})
+				ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+					ui.Text(func() string {
+						if filterByDaySig.Get() {
+							return daySig.Get().Local().Format("2006-01-02")
+						}
+						return locales.AllTime()
+					}).Style(style.FontSize(11.5), style.FontFeatures("tnum"), style.TextColor(p.muted), style.Grow(1), style.SingleLine(true))
+
+					ui.Show(filterByDaySig, func() {
+						compactButton(locales.AllTime()).OnClick(func() {
+							filterByDaySig.Set(false)
+						})
+					})
+				})
+			})
+
+			ui.Box().Style(style.Width(1), style.Height(296), style.Background(p.border), style.NoShrink(true))
+
+			// Right Pane: Local Folder option (when applicable) + Search + Matching Snapshots list
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(296), style.Gap(8)).Children(func() {
+				if includeLocalFn != nil {
+					ui.Show(includeLocalFn, func() {
+						isLocalSel := selectedIDSig.Peek() == diffTargetLocalDir
+						bg := p.subtleBg
+						hoverBg := style.Palette.SurfaceHover
+						fg := p.text
+						if isLocalSel {
+							bg = style.Palette.Accent
+							hoverBg = style.Palette.AccentHover
+							fg = style.Palette.AccentText
+						}
+						ui.ButtonBase().Key(key+"-local-opt").
+							Style(
+								style.Padding(7, 10), style.Radius(7), style.Align(style.Center), style.Gap(6),
+								style.Background(bg),
+								style.Hover(style.Background(hoverBg)),
+							).
+							Children(func() {
+								if isLocalSel {
+									ui.Icon(iconCheck).Style(style.FontSize(12), style.TextColor(fg), style.NoShrink(true))
+								}
+								ui.Text(locales.CurrentLocalFolderNextBackup()).
+									Tooltip(locales.CurrentLocalFolderNextBackup()).
+									Style(style.FontSize(12), style.FontWeight(600), style.TextColor(fg), style.Grow(1), style.SingleLine(true))
+							}).
+							OnClick(func() {
+								selectedIDSig.Set(diffTargetLocalDir)
+								openSig.Set(false)
+							})
+					})
+				}
+
+				ui.SearchField(querySig).
+					Placeholder(locales.FilterSnapshotNotesOrTime()).
+					Key(key + "-pop-q")
+
+				ui.ScrollView().Key(key + "-pop-scroll").Style(style.Grow(1)).Children(func() {
+					ui.Dynamic(func() {
+						list := candidatesFn()
+						selID := selectedIDSig.Get()
+						dayFilter := filterByDaySig.Get()
+						chosenDay := daySig.Get()
+						q := strings.ToLower(strings.TrimSpace(querySig.Get()))
+
+						var matched []*kopia.Snapshot
+						for _, sn := range list {
+							if sn == nil {
+								continue
+							}
+							if dayFilter && q == "" && !sameLocalDay(sn.StartTime.Time, chosenDay) {
+								continue
+							}
+							if q != "" && !snapshotMatchesTextQuery(sn, q) {
+								continue
+							}
+							matched = append(matched, sn)
+						}
+
+						if len(matched) == 0 {
+							ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(16), style.Gap(8)).Children(func() {
+								ui.Text(locales.NoMatchingSnapshots()).Style(style.FontSize(12), style.TextColor(p.muted))
+								if dayFilter {
+									compactButton(locales.AllTime()).OnClick(func() {
+										filterByDaySig.Set(false)
+									})
+								}
+							})
+							return
+						}
+
+						ui.Column().Style(style.Gap(2)).Children(func() {
+							for _, sn := range matched {
+								sCopy := sn
+								isSel := sCopy.ID == selID
+								bg := style.Transparent
+								hoverBg := style.Palette.SurfaceHover
+								fg := p.text
+								subFg := p.muted
+								if isSel {
+									bg = style.Palette.Accent
+									hoverBg = style.Palette.AccentHover
+									fg = style.Palette.AccentText
+									subFg = style.RGBA(255, 255, 255, 0.84)
+								}
+								tsLabel := formatTimestamp(sCopy.StartTime.Time)
+								if dayFilter && q == "" {
+									tsLabel = sCopy.StartTime.Local().Format("15:04:05")
+								}
+								sizeLabel := ""
+								if sCopy.Summary != nil {
+									sizeLabel = formatBytes(sCopy.Summary.TotalFileSize)
+								}
+								fullTip := formatSnapshotOptionLabel(sCopy)
+
+								ui.ButtonBase().Key(key+"-item-"+sCopy.ID).
+									Tooltip(fullTip).
+									Style(
+										style.Padding(6, 9), style.Radius(6), style.Align(style.Center), style.Gap(6),
+										style.Background(bg),
+										style.Hover(style.Background(hoverBg)),
+									).
+									Children(func() {
+										if isSel {
+											ui.Icon(iconCheck).Style(style.FontSize(12), style.TextColor(fg), style.NoShrink(true))
+										} else {
+											ui.Box().Style(style.Width(12), style.NoShrink(true))
+										}
+										ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
+											ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+												ui.Text(tsLabel).Style(style.FontSize(12), style.FontWeight(600), style.FontFeatures("tnum"), style.TextColor(fg), style.Grow(1), style.SingleLine(true))
+												if sizeLabel != "" {
+													ui.Text(sizeLabel).Style(style.FontSize(11), style.FontFeatures("tnum"), style.TextColor(subFg), style.NoShrink(true))
+												}
+											})
+											if sCopy.Description != "" {
+												ui.Text(sCopy.Description).Style(style.FontSize(10.5), style.TextColor(subFg), style.SingleLine(true))
+											}
+										})
+									}).
+									OnClick(func() {
+										selectedIDSig.Set(sCopy.ID)
+										openSig.Set(false)
+									})
+							}
+						})
+					})
+				})
+			})
+		})
+	})
 }
 
 func (a *App) renderDiffView() {
@@ -1367,14 +1683,18 @@ func (a *App) renderDiffView() {
 		if total == 0 {
 			return nil
 		}
+		ps := a.diffPageSizeSig.Get()
+		if ps <= 0 {
+			ps = defaultTablePageSize
+		}
 		off := a.diffPageOffsetSig.Get()
 		if off >= total {
-			off = max(0, ((total-1)/defaultTablePageSize)*defaultTablePageSize)
+			off = max(0, ((total-1)/ps)*ps)
 		}
 		if off < 0 {
 			off = 0
 		}
-		end := min(total, off+defaultTablePageSize)
+		end := min(total, off+ps)
 		return filtered[off:end]
 	}, nil)
 
@@ -1385,7 +1705,7 @@ func (a *App) renderDiffView() {
 			a.addSourceModalOpenSig.Set(true)
 		})
 	}, func() {
-		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16, 18), style.Gap(12)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12, 16), style.Gap(8)).Children(func() {
 			// Top Snapshot Selector & Quick Presets Card (statically mounted)
 			card(func() {
 				// Row 1: Backup Source (left, grows to fit full path) + Quick Comparison Presets (right)
@@ -1454,7 +1774,7 @@ func (a *App) renderDiffView() {
 					})
 				})
 
-				// Row 2: Chronologically Fixed Base Snapshot (Older) -> Target Snapshot (Newer)
+				// Row 2: Chronologically Fixed Base Snapshot (Older) -> Target Snapshot (Newer) with Calendar Date + Time Popover
 				ui.Show(func() bool {
 					cand := candidatesMemo.Get()
 					return len(cand.baseIDs) >= 1 && len(cand.targetOptionIDs) >= 1
@@ -1462,93 +1782,50 @@ func (a *App) renderDiffView() {
 					ui.Row().Style(style.Align(style.Center), style.Wrap(true), style.Gap(10)).Children(func() {
 						ui.Row().Style(style.Align(style.Center), style.Gap(6), style.Grow(1), style.MinWidth(240)).Children(func() {
 							ui.Text(locales.BaseSnapshotOlder()).Style(style.FontSize(12), style.TextColor(p.muted), style.NoShrink(true))
-							ui.SelectNamed(a.diffBaseSnapIDSig, func() []string {
-								return candidatesMemo.Get().baseIDs
-							}, func(id string) string {
-								if lb, ok := candidatesMemo.Get().baseLabels[id]; ok {
-									return lb
-								}
-								return id
-							}).Key("diff-base-sel").Tooltip(func() string {
-								id := a.diffBaseSnapIDSig.Get()
-								if lb, ok := candidatesMemo.Get().baseLabels[id]; ok {
-									return lb
-								}
-								return id
-							}).Style(style.Grow(1))
+							a.renderDiffSnapshotPicker(
+								"diff-base-sel",
+								a.diffBaseSnapIDSig,
+								func() []*kopia.Snapshot { return candidatesMemo.Get().baseCandidates },
+								func(id string) string {
+									if lb, ok := candidatesMemo.Get().baseLabels[id]; ok {
+										return lb
+									}
+									return id
+								},
+								nil,
+							)
 						})
 
 						ui.Text("→").Style(style.FontSize(14), style.FontWeight(600), style.TextColor(p.muted), style.Padding(0, 2), style.NoShrink(true))
 
 						ui.Row().Style(style.Align(style.Center), style.Gap(6), style.Grow(1), style.MinWidth(240)).Children(func() {
 							ui.Text(locales.TargetSnapshotNewer()).Style(style.FontSize(12), style.TextColor(p.muted), style.NoShrink(true))
-							ui.SelectNamed(a.diffTargetSnapIDSig, func() []string {
-								return candidatesMemo.Get().targetOptionIDs
-							}, func(id string) string {
-								if lb, ok := candidatesMemo.Get().targetLabels[id]; ok {
-									return lb
-								}
-								return id
-							}).Key("diff-target-sel").Tooltip(func() string {
-								id := a.diffTargetSnapIDSig.Get()
-								if lb, ok := candidatesMemo.Get().targetLabels[id]; ok {
-									return lb
-								}
-								return id
-							}).Style(style.Grow(1))
+							a.renderDiffSnapshotPicker(
+								"diff-target-sel",
+								a.diffTargetSnapIDSig,
+								func() []*kopia.Snapshot {
+									cand := candidatesMemo.Get()
+									if len(a.diffSnapshots) == 1 && cand.hasLocal {
+										return nil
+									}
+									return cand.targetCandidates
+								},
+								func(id string) string {
+									if lb, ok := candidatesMemo.Get().targetLabels[id]; ok {
+										return lb
+									}
+									return id
+								},
+								func() bool {
+									cand := candidatesMemo.Get()
+									return cand.hasLocal && len(a.diffSnapshots) >= 1
+								},
+							)
 						})
 					})
 				})
 
-				// Row 3: Multi-Year Jumper & Snapshot Note/Time Narrowing
-				ui.Show(func() bool {
-					a.diffDataRevSig.Get()
-					return len(a.diffSnapshots) >= 2
-				}, func() {
-					ui.Row().Style(style.Align(style.Center), style.Wrap(true), style.Gap(8)).Children(func() {
-						ui.Text(locales.FilterSnapshots()).Style(style.FontSize(12), style.TextColor(p.muted))
-						ui.Show(func() bool { return len(candidatesMemo.Get().years) > 2 }, func() {
-							ui.SelectNamed(a.diffYearFilterSig, func() []string {
-								yrs := candidatesMemo.Get().years
-								vals := make([]string, 0, len(yrs))
-								vals = append(vals, "")
-								if len(yrs) > 1 {
-									vals = append(vals, yrs[1:]...)
-								}
-								return vals
-							}, func(v string) string {
-								if v == "" {
-									return locales.AllYears()
-								}
-								return v
-							}).Key("diff-year-sel").Style(style.MinWidth(0), style.Width(108))
-						})
-						ui.SearchField(a.diffSnapSearchSig).
-							Placeholder(locales.FilterSnapshotNotesOrTime()).Key("diff-snap-filter").
-							Style(style.MinWidth(160), style.Width(236))
-
-						ui.Show(func() bool { return candidatesMemo.Get().hasSnapFilter }, func() {
-							ui.Dynamic(func() {
-								cand := candidatesMemo.Get()
-								if len(cand.matchedSnaps) == 0 {
-									statusPill(locales.NoMatchingSnapshots(), style.Palette.Warning, p.warningSoft)
-								} else {
-									ui.Text(locales.FilteredOfTotalSnapshots(len(cand.matchedSnaps), len(a.diffSnapshots))).
-										Style(style.FontSize(11.5), style.FontFeatures("tnum"), style.TextColor(p.muted), style.SingleLine(true))
-								}
-							})
-							compactButton(locales.ResetFilters()).OnClick(func() {
-								a.diffYearFilter = ""
-								a.diffSnapSearch = ""
-								a.diffYearFilterSig.Set("")
-								a.diffSnapSearchSig.Set("")
-								a.applyDiffSnapshotFilterSelection(a.filteredDiffSnapshots())
-								bumpSig(a.diffDataRevSig)
-							})
-						})
-					})
-				})
-			}).Style(style.Padding(12, 14), style.Gap(8))
+			}).Style(style.Padding(10, 12), style.Gap(8))
 
 			// Body section
 			ui.DynamicOn(diffBodyStateMemo.Get, func(state int) {
@@ -1579,7 +1856,7 @@ func (a *App) renderDiffView() {
 						})
 					}).Style(style.Grow(1))
 				default:
-					// Summary Metric Cards (reactive on diffDataRevSig)
+					// Compact Single-Row Summary Strip (maximizes vertical height for the diff table below)
 					ui.Dynamic(func() {
 						a.diffDataRevSig.Get()
 						sum := a.diffSummary
@@ -1594,11 +1871,41 @@ func (a *App) renderDiffView() {
 						if sum.NetDeltaBytes == 0 {
 							netStr = "0 B"
 						}
-						ui.Row().Style(style.Wrap(true), style.Gap(12)).Children(func() {
-							metricCard(locales.ChangedItems(), intToStr(totalChanged), locales.LabeledValue(locales.NetSizeDelta(), netStr))
-							metricCard(locales.AddedFiles(), "+"+intToStr(sum.AddedCount), "+"+formatBytes(sum.AddedBytes))
-							metricCard(locales.ModifiedFiles(), "~"+intToStr(sum.ModifiedCount), "")
-							metricCard(locales.DeletedFiles(), "-"+intToStr(sum.DeletedCount), "-"+formatBytes(sum.RemovedBytes))
+						netLabel := locales.LabeledValue(locales.NetSizeDelta(), netStr)
+
+						renderCompactStat := func(label, countText, sizeText string, accent style.Color) {
+							tip := label + ": " + countText
+							if sizeText != "" {
+								tip += " (" + sizeText + ")"
+							}
+							ui.Row().Style(style.Align(style.Center), style.Gap(5)).Tooltip(tip).Children(func() {
+								ui.Text(label).Style(style.FontSize(11.5), style.TextColor(p.muted), style.SingleLine(true))
+								ui.Text(countText).Style(style.FontSize(13), style.FontWeight(700), style.FontFeatures("tnum"), style.TextColor(accent), style.SingleLine(true))
+								if sizeText != "" {
+									ui.Text(sizeText).Style(style.FontSize(11.5), style.FontFeatures("tnum"), style.TextColor(p.muted), style.SingleLine(true))
+								}
+							})
+						}
+
+						ui.Row().Style(
+							style.Align(style.Center), style.Wrap(true), style.Gap(14),
+							style.Padding(7, 12), style.Radius(8),
+							style.Background(p.cardBg), style.BorderWidth(1), style.BorderColor(p.border),
+						).Children(func() {
+							ui.Row().Style(style.Align(style.Center), style.Gap(6)).
+								Tooltip(locales.ChangedItems() + ": " + intToStr(totalChanged) + " · " + netLabel).
+								Children(func() {
+									ui.Text(locales.ChangedItems()).Style(style.FontSize(11.5), style.TextColor(p.muted), style.SingleLine(true))
+									ui.Text(intToStr(totalChanged)).Style(style.FontSize(13.5), style.FontWeight(700), style.FontFeatures("tnum"), style.TextColor(p.text), style.SingleLine(true))
+									ui.Text("·").Style(style.FontSize(11.5), style.TextColor(p.muted), style.SingleLine(true))
+									ui.Text(netLabel).Style(style.FontSize(11.5), style.FontFeatures("tnum"), style.TextColor(p.muted), style.SingleLine(true))
+								})
+
+							ui.Box().Style(style.Width(1), style.Height(14), style.Background(p.border), style.NoShrink(true))
+
+							renderCompactStat(locales.AddedFiles(), "+"+intToStr(sum.AddedCount), "+"+formatBytes(sum.AddedBytes), style.Palette.Success)
+							renderCompactStat(locales.ModifiedFiles(), "~"+intToStr(sum.ModifiedCount), "", style.Palette.Warning)
+							renderCompactStat(locales.DeletedFiles(), "-"+intToStr(sum.DeletedCount), "-"+formatBytes(sum.RemovedBytes), style.Palette.Danger)
 						})
 					})
 
@@ -1867,7 +2174,7 @@ func (a *App) renderDiffView() {
 							tbl.Rows.KeepAccent()
 						}).Style(style.Grow(1), style.Padding(0))
 
-						renderPaginationBar("diff", a.diffPageOffsetSig, defaultTablePageSize, func() int {
+						renderPaginationBar("diff", a.diffPageOffsetSig, a.diffPageSizeSig, func() int {
 							return len(filteredDiffMemo.Get())
 						}, func(next int) {
 							a.diffPageOffset = next

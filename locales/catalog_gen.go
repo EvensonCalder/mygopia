@@ -6360,3 +6360,39 @@ func RetryConnection() string {
 func (msgs Messages) RetryConnection() string {
 	return Catalog.Format(msgs.locale, "retryConnection", nil)
 }
+
+// ItemsPerPage says "{count, number, ::group-off} / page"
+// in the language the app shows.
+func ItemsPerPage(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ItemsPerPage(count) })
+}
+
+// ItemsPerPage says "{count, number, ::group-off} / page"
+// in the language of msgs.
+func (msgs Messages) ItemsPerPage(count int) string {
+	return Catalog.Format(msgs.locale, "itemsPerPage", map[string]any{"count": count})
+}
+
+// PageNumberPlaceholder says "Page"
+// in the language the app shows.
+func PageNumberPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).PageNumberPlaceholder() })
+}
+
+// PageNumberPlaceholder says "Page"
+// in the language of msgs.
+func (msgs Messages) PageNumberPlaceholder() string {
+	return Catalog.Format(msgs.locale, "pageNumberPlaceholder", nil)
+}
+
+// GoToPage says "Go"
+// in the language the app shows.
+func GoToPage() string {
+	return i18n.Say(func(l string) string { return In(l).GoToPage() })
+}
+
+// GoToPage says "Go"
+// in the language of msgs.
+func (msgs Messages) GoToPage() string {
+	return Catalog.Format(msgs.locale, "goToPage", nil)
+}

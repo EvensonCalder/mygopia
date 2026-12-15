@@ -1,5 +1,5 @@
 // @scope.file app.core
-// @hash sha256:4b20b4583728fa8f
+// @hash sha256:af54835ed886638c
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
@@ -12,14 +12,14 @@
 // @ref default app.cache sha256:6e5e1b91e6872ef4
 // @ref default app.icons sha256:639721f195807998
 // @ref default app.locale sha256:0ce2d55e5d85d9b3
-// @ref default app.signals sha256:0be1f28dd5b20172
+// @ref default app.signals sha256:049977b3c317000e
 // @ref default app.theme sha256:a48a3ed3a37a7f99
 // @ref default app.view_backups sha256:692dbf5a0be45f3f
 // @ref default app.view_connect sha256:09aab3e63b0eb131
-// @ref default app.view_diff sha256:b282549bfa2d04b5
+// @ref default app.view_diff sha256:d14c18e33f11fc4e
 // @ref default app.view_policies sha256:6b5f9d2f219d09b3
-// @ref default app.view_search sha256:4e92429cc34bc05a
-// @ref default app.view_snapshots sha256:163afbc0f55f66c9
+// @ref default app.view_search sha256:1706f9bd7ebc15af
+// @ref default app.view_snapshots sha256:3e336293f668144f
 // @ref default app.view_tasks_repo_settings sha256:c9a89804bdfa4cb6
 // Root retained signal-driven desktop application controller, window/tray lifecycle, and two-phase repository refresh.
 
@@ -1753,7 +1753,7 @@ func (a *App) renderSidebarNavBody(collapsed bool) {
 				repoBtn := ui.ButtonBase().Key("sidebar-repo-switcher").
 					Style(
 						style.Grow(1), style.MinWidth(0), style.Height(36), style.Padding(0), style.Radius(8), style.Align(style.Center),
-						style.Background(p.cardBg),
+						style.Background(p.cardBg), style.BorderWidth(1), style.BorderColor(p.border),
 						style.Hover(style.Background(style.Palette.SurfaceHover)),
 					).
 					Label(locales.Repositories()).

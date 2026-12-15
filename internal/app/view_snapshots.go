@@ -1,5 +1,5 @@
 // @scope.file app.view_snapshots
-// @hash sha256:163afbc0f55f66c9
+// @hash sha256:3e336293f668144f
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
@@ -10,12 +10,12 @@
 // @ref default kopia.manager sha256:332d271a00525eae
 // @ref default kopia.types sha256:06dd81559d688041
 // @ref default app.cache sha256:6e5e1b91e6872ef4
-// @ref default app.core sha256:4b20b4583728fa8f
+// @ref default app.core sha256:af54835ed886638c
 // @ref default app.icons sha256:639721f195807998
-// @ref default app.signals sha256:0be1f28dd5b20172
+// @ref default app.signals sha256:049977b3c317000e
 // @ref default app.theme sha256:a48a3ed3a37a7f99
 // @ref default app.view_connect sha256:09aab3e63b0eb131
-// @ref default app.view_diff sha256:b282549bfa2d04b5
+// @ref default app.view_diff sha256:d14c18e33f11fc4e
 // @ref default app.view_policies sha256:6b5f9d2f219d09b3
 // Snapshot timeline, directory tree browser, FUSE/WebDAV mount integration, and file restore modal.
 
@@ -959,14 +959,18 @@ func (a *App) renderSnapshotBrowserPane() {
 		if total == 0 {
 			return nil
 		}
+		ps := a.browserPageSizeSig.Get()
+		if ps <= 0 {
+			ps = defaultTablePageSize
+		}
 		off := a.browserPageOffsetSig.Get()
 		if off >= total {
-			off = max(0, ((total-1)/defaultTablePageSize)*defaultTablePageSize)
+			off = max(0, ((total-1)/ps)*ps)
 		}
 		if off < 0 {
 			off = 0
 		}
-		end := min(total, off+defaultTablePageSize)
+		end := min(total, off+ps)
 		return filtered[off:end]
 	}, nil)
 
@@ -1247,7 +1251,7 @@ func (a *App) renderSnapshotBrowserPane() {
 				tbl.Rows.KeepAccent()
 			}).Style(style.Grow(1), style.Padding(0))
 
-			renderPaginationBar("dir-browser", a.browserPageOffsetSig, defaultTablePageSize, func() int {
+			renderPaginationBar("dir-browser", a.browserPageOffsetSig, a.browserPageSizeSig, func() int {
 				return len(filteredEntriesMemo.Get())
 			}, func(next int) {
 				a.browserPageOffset = next

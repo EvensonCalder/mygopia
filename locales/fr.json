@@ -526,5 +526,8 @@
   "connectingToRepository": "Connexion au dépôt…",
   "establishingStorageConnectionHint": "Démarrage du moteur Kopia local et connexion au stockage. Vous pouvez utiliser la Recherche ou consulter les Journaux en attendant.",
   "repositoryConnectionTimedOut": "Le stockage a mis trop de temps à répondre. Vérifiez votre connexion réseau ou vos identifiants puis réessayez.",
-  "retryConnection": "Réessayer"
+  "retryConnection": "Réessayer",
+  "itemsPerPage": "{count, number, ::group-off} / page",
+  "pageNumberPlaceholder": "Page",
+  "goToPage": "Aller"
 }
