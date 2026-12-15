@@ -1,18 +1,19 @@
 // @scope.file app.view_search
-// @hash sha256:e9ad75c5374d5129
-// @implements spec.desktop_ui sha256:67347d72ce79be0a
-// @ref default github.com/egoist/mygo@0.9.1
-// @ref default github.com/egoist/mygo/ui@0.9.1
+// @hash sha256:0eb95dcf18c33315
+// @implements spec.desktop_ui sha256:3041bbdcf0b5a494
+// @ref default github.com/egoist/mygo@1.0.0-beta.13
+// @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
 // @ref default config.store sha256:b49642aa028d360a
 // @ref default index.engine sha256:1aea8ec7725d31ae
 // @ref default index.search sha256:dee0e6b0225186a9
 // @ref default kopia.manager sha256:332d271a00525eae
 // @ref default kopia.types sha256:06dd81559d688041
-// @ref default app.core sha256:4089493662be47e2
+// @ref default app.core sha256:830d7645eba5e72c
 // @ref default app.icons sha256:a3df148b095e3dde
-// @ref default app.theme sha256:5167155d01845017
-// @ref default app.view_diff sha256:7a1c425c5f83abf0
-// @ref default app.view_snapshots sha256:d032290fc4d5b704
+// @ref default app.signals sha256:0be1f28dd5b20172
+// @ref default app.theme sha256:baa143a3d5228a1c
+// @ref default app.view_diff sha256:2a857cdefb2a7794
+// @ref default app.view_snapshots sha256:cf389c4bf51c404f
 // Cross-repository file/folder version search view with version history inspection and one-click restore.
 
 package app
@@ -20,17 +21,21 @@ package app
 import (
 	"context"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"mygopia/internal/config"
 	"mygopia/internal/index"
-	"mygopia/internal/kopia"
 	"mygopia/locales"
 )
+
+func searchItemKey(it index.SearchItem) string {
+	return it.RepoID + "\x00" + it.Source.String() + "\x00" + it.Path
+}
 
 func (a *App) triggerIndexActiveRepo() {
 	repoID := a.settings.ActiveRepoID
@@ -53,6 +58,7 @@ func (a *App) triggerIndexActiveRepo() {
 		a.uiUpdate(func() {
 			a.searchDirty = true
 			a.searchVerHistKey = ""
+			bumpSig(a.searchDataRevSig)
 		})
 		if stats, ok := a.indexer.Stats(repoID); ok {
 			a.toast(locales.IndexUpdatedSummary(stats.FileCount, stats.FolderCount), false)
@@ -60,23 +66,46 @@ func (a *App) triggerIndexActiveRepo() {
 	}()
 }
 
-func (a *App) recomputeSearchIfNeeded() {
-	if !a.searchDirty {
-		return
+func (a *App) computeSearchResult(
+	query string,
+	allRepos bool,
+	sourceFilter string,
+	kindSeg int,
+	statusSeg int,
+	multiVersion bool,
+	sizePreset int,
+	maxSizePreset int,
+	timePreset int,
+	dateFromText string,
+	dateToText string,
+	pathPrefix string,
+	includeExts string,
+	excludeExts string,
+	sortOrder ui.SortOrder,
+	pageOffset int,
+) index.Result {
+	if a.indexer == nil {
+		return index.Result{}
 	}
-	a.searchDirty = false
+	if allRepos {
+		for _, r := range a.settings.Repositories {
+			a.indexer.EnsureCatalogLoaded(r.ID)
+		}
+	} else if a.settings.ActiveRepoID != "" {
+		a.indexer.EnsureCatalogLoaded(a.settings.ActiveRepoID)
+	}
 
 	repoScope := a.settings.ActiveRepoID
-	if a.searchAllRepos {
+	if allRepos {
 		repoScope = ""
 	}
-	srcFilter := a.searchSourceFilter
+	srcFilter := sourceFilter
 	if srcFilter == locales.AllSources() {
 		srcFilter = ""
 	}
 
 	var kind index.ItemKind
-	switch a.searchKindSeg {
+	switch kindSeg {
 	case 1:
 		kind = index.KindFiles
 	case 2:
@@ -85,9 +114,9 @@ func (a *App) recomputeSearchIfNeeded() {
 		kind = index.KindBoth
 	}
 
-	minSize := sizePresetBytes(a.searchSizePreset)
+	minSize := sizePresetBytes(sizePreset)
 	var maxSize int64
-	switch a.searchMaxSizePreset {
+	switch maxSizePreset {
 	case 1:
 		maxSize = 1 * 1024 * 1024
 	case 2:
@@ -99,28 +128,34 @@ func (a *App) recomputeSearchIfNeeded() {
 	}
 
 	var status index.StatusFilter
-	switch a.searchStatusSeg {
+	deletedOnly := false
+	switch statusSeg {
 	case 1:
 		status = index.StatusOnDiskOnly
 	case 2:
 		status = index.StatusDeletedOnly
+		deletedOnly = true
 	default:
-		if a.searchDeletedOnly {
-			status = index.StatusDeletedOnly
-		} else {
-			status = index.StatusAll
-		}
+		status = index.StatusAll
 	}
 
 	minVer := 0
-	if a.searchMultiVersion {
+	if multiVersion {
 		minVer = 2
 	}
 
-	after, before := resolveTimeRangeBounds(a.searchTimePreset, a.searchDateFrom, a.searchDateTo)
+	fromDate := a.searchDateFrom
+	if parsed, ok := parseFlexibleDate(dateFromText, false); ok {
+		fromDate = parsed
+	}
+	toDate := a.searchDateTo
+	if parsed, ok := parseFlexibleDate(dateToText, true); ok {
+		toDate = parsed
+	}
+	after, before := resolveTimeRangeBounds(timePreset, fromDate, toDate)
 
 	var sortBy index.SortField
-	switch a.searchSort.Column {
+	switch sortOrder.Column {
 	case "path":
 		sortBy = index.SortPath
 	case "versions":
@@ -135,49 +170,45 @@ func (a *App) recomputeSearchIfNeeded() {
 		sortBy = index.SortSize
 	}
 
-	a.searchResult = a.indexer.Search(index.Query{
-		Text:         a.searchQuery,
+	q := index.Query{
+		Text:         query,
 		RepoID:       repoScope,
 		SourceFilter: srcFilter,
-		PathPrefix:   a.searchPathPrefix,
+		PathPrefix:   pathPrefix,
 		Kind:         kind,
 		Status:       status,
-		DeletedOnly:  a.searchDeletedOnly,
+		DeletedOnly:  deletedOnly,
 		MinSize:      minSize,
 		MaxSize:      maxSize,
 		MinVersions:  minVer,
-		IncludeExts:  a.searchIncludeExts,
-		ExcludeExts:  a.searchExcludeExts,
+		IncludeExts:  includeExts,
+		ExcludeExts:  excludeExts,
 		SeenAfter:    after,
 		SeenBefore:   before,
 		SortBy:       sortBy,
-		SortDesc:     a.searchSort.Descending,
-		Offset:       a.searchPageOffset,
+		SortDesc:     sortOrder.Descending,
+		Offset:       pageOffset,
 		Limit:        defaultTablePageSize,
-	})
-	if a.searchPageOffset > 0 && len(a.searchResult.Items) == 0 && a.searchResult.TotalMatched > 0 {
-		a.searchPageOffset = 0
-		a.searchDirty = true
-		a.recomputeSearchIfNeeded()
-		return
 	}
-	if a.searchSelectedRow >= len(a.searchResult.Items) {
-		a.searchSelectedRow = -1
+	res := a.indexer.Search(q)
+	if pageOffset > 0 && len(res.Items) == 0 && res.TotalMatched > 0 {
+		q.Offset = 0
+		res = a.indexer.Search(q)
 	}
+	return res
 }
 
-func (a *App) hasActiveSearchFilters() bool {
-	return a.searchKindSeg != 0 ||
-		a.searchSourceFilter != "" ||
-		a.searchTimePreset != timePresetAll ||
-		a.searchSizePreset != 0 ||
-		a.searchMaxSizePreset != 0 ||
-		a.searchStatusSeg != 0 ||
-		a.searchDeletedOnly ||
-		a.searchMultiVersion ||
-		strings.TrimSpace(a.searchIncludeExts) != "" ||
-		strings.TrimSpace(a.searchExcludeExts) != "" ||
-		strings.TrimSpace(a.searchPathPrefix) != ""
+func (a *App) hasActiveSearchFiltersReactive() bool {
+	return a.searchKindSegSig.Get() != 0 ||
+		a.searchSourceFilterSig.Get() != "" ||
+		a.searchTimePresetSig.Get() != timePresetAll ||
+		a.searchSizePresetSig.Get() != 0 ||
+		a.searchMaxSizePresetSig.Get() != 0 ||
+		a.searchStatusSegSig.Get() != 0 ||
+		a.searchMultiVersionSig.Get() ||
+		strings.TrimSpace(a.searchIncludeExtsSig.Get()) != "" ||
+		strings.TrimSpace(a.searchExcludeExtsSig.Get()) != "" ||
+		strings.TrimSpace(a.searchPathPrefixSig.Get()) != ""
 }
 
 func (a *App) resetSearchFilters() {
@@ -197,447 +228,614 @@ func (a *App) resetSearchFilters() {
 	a.searchExcludeExts = ""
 	a.searchPathPrefix = ""
 	a.searchPageOffset = 0
+	a.searchSelectedRow = -1
 	a.searchDirty = true
+
+	a.searchKindSegSig.Set(0)
+	a.searchSourceFilterSig.Set("")
+	a.searchTimePresetSig.Set(timePresetAll)
+	a.searchDateFromTextSig.Set("")
+	a.searchDateToTextSig.Set("")
+	a.searchSizePresetSig.Set(0)
+	a.searchMaxSizePresetSig.Set(0)
+	a.searchStatusSegSig.Set(0)
+	a.searchMultiVersionSig.Set(false)
+	a.searchIncludeExtsSig.Set("")
+	a.searchExcludeExtsSig.Set("")
+	a.searchPathPrefixSig.Set("")
+	a.searchPageOffsetSig.Set(0)
+	a.searchSelectedKeySig.Set("")
+	bumpSig(a.searchDataRevSig)
 }
 
-func (a *App) renderSearchView(c *ui.Context, prof config.RepoProfile, st kopia.RepoSnapshotState) {
-	p := paletteOf(c)
-	if a.indexer != nil {
-		if a.searchAllRepos {
-			for _, r := range a.settings.Repositories {
-				a.indexer.EnsureCatalogLoaded(r.ID)
-			}
-		} else if prof.ID != "" {
-			a.indexer.EnsureCatalogLoaded(prof.ID)
-		}
-	}
-	idxStats, hasIdx := a.indexer.Stats(prof.ID)
-	anyStats := a.indexer.AllStats()
+func (a *App) renderSearchView() {
+	p := paletteOf()
 
-	ui.Column(c).Fill().Padding(16, 18).Gap(10).Children(func() {
-		// Top Search Bar + Index Controls
-		ui.Row(c).AlignItems(ui.Center).Gap(10).Role(ui.RoleSearch).Children(func() {
-			sf := ui.SearchField(c.Key("global-search"), &a.searchQuery).
+	// Local synced widget signals derived from App's canonical search signals.
+	initScope := 0
+	if a.searchAllReposSig.Peek() {
+		initScope = 1
+	}
+	scopeSegSig := ui.NewSignal(initScope)
+	deletedOnlySig := ui.NewSignal(a.searchStatusSegSig.Peek() == 2)
+	timePresetStrSig := ui.NewSignal(strconv.Itoa(a.searchTimePresetSig.Peek()))
+	sizePresetStrSig := ui.NewSignal(strconv.Itoa(a.searchSizePresetSig.Peek()))
+	maxSizePresetStrSig := ui.NewSignal(strconv.Itoa(a.searchMaxSizePresetSig.Peek()))
+
+	// Keep App fields & derived signals in sync with user/programmatic changes.
+	watchChange(a.searchQuerySig.Get, func(v, _ string) {
+		a.searchQuery = v
+		a.searchPageOffset = 0
+		a.searchPageOffsetSig.Set(0)
+	})
+	watchChange(scopeSegSig.Get, func(v, _ int) {
+		all := v == 1
+		a.searchAllRepos = all
+		a.searchAllReposSig.Set(all)
+		a.searchPageOffset = 0
+		a.searchPageOffsetSig.Set(0)
+	})
+	watchChange(a.searchAllReposSig.Get, func(all, _ bool) {
+		a.searchAllRepos = all
+		if all {
+			scopeSegSig.Set(1)
+		} else {
+			scopeSegSig.Set(0)
+		}
+	})
+	watchChange(a.searchKindSegSig.Get, func(v, _ int) {
+		a.searchKindSeg = v
+		a.searchPageOffset = 0
+		a.searchPageOffsetSig.Set(0)
+	})
+	watchChange(a.searchSourceFilterSig.Get, func(v, _ string) {
+		a.searchSourceFilter = v
+		a.searchPageOffset = 0
+		a.searchPageOffsetSig.Set(0)
+	})
+	watchChange(timePresetStrSig.Get, func(v, _ string) {
+		if idx, err := strconv.Atoi(v); err == nil {
+			a.searchTimePreset = idx
+			a.searchTimePresetSig.Set(idx)
+			a.searchPageOffset = 0
+			a.searchPageOffsetSig.Set(0)
+		}
+	})
+	watchChange(a.searchTimePresetSig.Get, func(v, _ int) {
+		a.searchTimePreset = v
+		timePresetStrSig.Set(strconv.Itoa(v))
+	})
+	watchChange(sizePresetStrSig.Get, func(v, _ string) {
+		if idx, err := strconv.Atoi(v); err == nil {
+			a.searchSizePreset = idx
+			a.searchSizePresetSig.Set(idx)
+			a.searchPageOffset = 0
+			a.searchPageOffsetSig.Set(0)
+		}
+	})
+	watchChange(a.searchSizePresetSig.Get, func(v, _ int) {
+		a.searchSizePreset = v
+		sizePresetStrSig.Set(strconv.Itoa(v))
+	})
+	watchChange(maxSizePresetStrSig.Get, func(v, _ string) {
+		if idx, err := strconv.Atoi(v); err == nil {
+			a.searchMaxSizePreset = idx
+			a.searchMaxSizePresetSig.Set(idx)
+			a.searchPageOffset = 0
+			a.searchPageOffsetSig.Set(0)
+		}
+	})
+	watchChange(a.searchMaxSizePresetSig.Get, func(v, _ int) {
+		a.searchMaxSizePreset = v
+		maxSizePresetStrSig.Set(strconv.Itoa(v))
+	})
+	watchChange(deletedOnlySig.Get, func(v, _ bool) {
+		a.searchDeletedOnly = v
+		if v {
+			a.searchStatusSeg = 2
+			a.searchStatusSegSig.Set(2)
+		} else if a.searchStatusSegSig.Peek() == 2 {
+			a.searchStatusSeg = 0
+			a.searchStatusSegSig.Set(0)
+		}
+		a.searchPageOffset = 0
+		a.searchPageOffsetSig.Set(0)
+	})
+	watchChange(a.searchStatusSegSig.Get, func(v, _ int) {
+		a.searchStatusSeg = v
+		a.searchDeletedOnly = v == 2
+		deletedOnlySig.Set(v == 2)
+		a.searchPageOffset = 0
+		a.searchPageOffsetSig.Set(0)
+	})
+	watchChange(a.searchMultiVersionSig.Get, func(v, _ bool) {
+		a.searchMultiVersion = v
+		a.searchPageOffset = 0
+		a.searchPageOffsetSig.Set(0)
+	})
+	watchChange(a.searchPathPrefixSig.Get, func(v, _ string) {
+		a.searchPathPrefix = v
+		a.searchPageOffset = 0
+		a.searchPageOffsetSig.Set(0)
+	})
+	watchChange(a.searchIncludeExtsSig.Get, func(v, _ string) {
+		a.searchIncludeExts = v
+		a.searchPageOffset = 0
+		a.searchPageOffsetSig.Set(0)
+	})
+	watchChange(a.searchExcludeExtsSig.Get, func(v, _ string) {
+		a.searchExcludeExts = v
+		a.searchPageOffset = 0
+		a.searchPageOffsetSig.Set(0)
+	})
+	watchChange(a.searchSortSig.Get, func(v, _ ui.SortOrder) {
+		a.searchSort = v
+		a.searchPageOffset = 0
+		a.searchPageOffsetSig.Set(0)
+	})
+	watchChange(a.searchPageOffsetSig.Get, func(v, _ int) {
+		a.searchPageOffset = v
+	})
+	watchChange(a.searchDetailSplitSig.Get, func(v, _ float32) {
+		a.searchDetailSplit = v
+	})
+	watchChange(a.searchShowAdvancedSig.Get, func(v, _ bool) {
+		a.searchShowAdvanced = v
+	})
+
+	searchResultMemo := ui.NewMemoFunc(func() index.Result {
+		a.stateRev.Get()
+		a.searchDataRevSig.Get()
+		return a.computeSearchResult(
+			a.searchQuerySig.Get(),
+			a.searchAllReposSig.Get(),
+			a.searchSourceFilterSig.Get(),
+			a.searchKindSegSig.Get(),
+			a.searchStatusSegSig.Get(),
+			a.searchMultiVersionSig.Get(),
+			a.searchSizePresetSig.Get(),
+			a.searchMaxSizePresetSig.Get(),
+			a.searchTimePresetSig.Get(),
+			a.searchDateFromTextSig.Get(),
+			a.searchDateToTextSig.Get(),
+			a.searchPathPrefixSig.Get(),
+			a.searchIncludeExtsSig.Get(),
+			a.searchExcludeExtsSig.Get(),
+			a.searchSortSig.Get(),
+			a.searchPageOffsetSig.Get(),
+		)
+	}, nil)
+
+	itemsMemo := ui.NewMemoFunc(func() []index.SearchItem {
+		return searchResultMemo.Get().Items
+	}, nil)
+
+	selectedItemMemo := ui.NewMemoFunc(func() *index.SearchItem {
+		key := a.searchSelectedKeySig.Get()
+		if key == "" {
+			return nil
+		}
+		for _, it := range itemsMemo.Get() {
+			if searchItemKey(it) == key {
+				cp := it
+				return &cp
+			}
+		}
+		return nil
+	}, nil)
+
+	inspectorOpenMemo := ui.NewMemo(func() bool {
+		return selectedItemMemo.Get() != nil
+	})
+
+	hasIndexMemo := ui.NewMemo(func() bool {
+		a.stateRev.Get()
+		a.searchDataRevSig.Get()
+		prof, _ := a.activeRepoState()
+		_, hasIdx := a.indexer.Stats(prof.ID)
+		if hasIdx {
+			return true
+		}
+		return a.searchAllReposSig.Get() && len(a.indexer.AllStats()) > 0
+	})
+
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16, 18), s.Gap(10)).Children(func() {
+		// Top Search Bar + Index Controls (statically mounted to preserve keyboard focus)
+		ui.Row().Style(s.Align(s.Center), s.Gap(10)).Role(ui.RoleSearch).Children(func() {
+			sf := ui.SearchField(a.searchQuerySig).
 				Placeholder(locales.SearchFilesFoldersAcrossAllSnapshots()).
+				Key("global-search").
 				Label(locales.NavSearch()).
 				AutoFocus().
-				Grow(1)
-			if a.focusSearchNextFrame {
-				sf.Focus()
-				a.focusSearchNextFrame = false
-			}
-			if sf.Changed() {
-				a.searchPageOffset = 0
-				a.searchDirty = true
-			}
+				Style(s.Grow(1))
 
-			scopeSeg := 0
-			if a.searchAllRepos {
-				scopeSeg = 1
-			}
-			if ui.Segmented(c, &scopeSeg, locales.CurrentRepository(), locales.AllRepositories()).Changed() {
-				a.searchAllRepos = scopeSeg == 1
-				a.searchPageOffset = 0
-				a.searchDirty = true
-			}
+			lastFocusSeq := a.searchFocusSeqSig.Peek()
+			watchChange(a.searchFocusSeqSig.Get, func(seq, _ uint64) {
+				if seq != lastFocusSeq {
+					lastFocusSeq = seq
+					sf.Focus()
+				}
+			})
 
-			btnText := locales.UpdateIndex()
-			if idxStats.Indexing && idxStats.SlowOp {
-				btnText = locales.Indexing()
-			}
-			ui.PrimaryButton(c, btnText).
+			ui.Segmented(scopeSegSig, locales.CurrentRepository(), locales.AllRepositories())
+
+			ui.PrimaryButton(func() string {
+				a.stateRev.Get()
+				a.searchDataRevSig.Get()
+				prof, _ := a.activeRepoState()
+				idxStats, _ := a.indexer.Stats(prof.ID)
+				if idxStats.Indexing && idxStats.SlowOp {
+					return locales.Indexing()
+				}
+				return locales.UpdateIndex()
+			}).
 				Tooltip(locales.RefreshRSyncsRepositoryIncrementalIndexClick()).
-				Disabled(idxStats.Indexing || a.manager == nil || !st.Connected()).
+				Disabled(func() bool {
+					a.stateRev.Get()
+					a.searchDataRevSig.Get()
+					prof, st := a.activeRepoState()
+					idxStats, _ := a.indexer.Stats(prof.ID)
+					return idxStats.Indexing || a.manager == nil || !st.Connected()
+				}).
 				OnClick(func() {
 					a.triggerIndexActiveRepo()
 				})
 		})
 
-		// Primary Filter Row (including Time Range Picker & Advanced Toggle)
-		ui.Row(c).AlignItems(ui.Center).Wrap().Gap(8).Children(func() {
-			if ui.Segmented(c, &a.searchKindSeg, locales.All(), locales.Files(), locales.Folders()).Changed() {
-				a.searchPageOffset = 0
-				a.searchDirty = true
-			}
+		// Primary Filter Row (statically mounted)
+		ui.Row().Style(s.Align(s.Center), s.Wrap(true), s.Gap(8)).Children(func() {
+			ui.Segmented(a.searchKindSegSig, locales.All(), locales.Files(), locales.Folders())
 
-			// Source dropdown (path-first labels without redundant local user@host prefix)
-			srcKeys, srcLabels := sourceSelectOptions(st.SourceList(), st)
-			allSrcLabel := locales.AllSources()
-			srcOpts := append([]string{allSrcLabel}, srcLabels...)
-			curSrc := allSrcLabel
-			if a.searchSourceFilter != "" {
+			// Source dropdown (canonical source keys with path-first labels)
+			ui.SelectNamed(a.searchSourceFilterSig, func() []string {
+				a.stateRev.Get()
+				_, st := a.activeRepoState()
+				srcKeys, _ := sourceSelectOptions(st.SourceList(), st)
+				return append([]string{""}, srcKeys...)
+			}, func(v string) string {
+				if v == "" {
+					return locales.AllSources()
+				}
+				_, st := a.activeRepoState()
+				srcKeys, srcLabels := sourceSelectOptions(st.SourceList(), st)
 				for i, k := range srcKeys {
-					if k == a.searchSourceFilter {
-						curSrc = srcLabels[i]
-						break
+					if k == v && i < len(srcLabels) {
+						return srcLabels[i]
 					}
 				}
-			}
-			if ui.Select(c.Key("search-src-sel"), &curSrc, srcOpts).Width(176).Changed() {
-				if curSrc == allSrcLabel {
-					a.searchSourceFilter = ""
-				} else {
-					for i, lb := range srcLabels {
-						if lb == curSrc && i < len(srcKeys) {
-							a.searchSourceFilter = srcKeys[i]
-							break
-						}
-					}
-				}
-				a.searchPageOffset = 0
-				a.searchDirty = true
-			}
+				return v
+			}).Key("search-src-sel").Style(s.Width(176))
 
 			// Time Range Preset Dropdown
-			timeLabels := timeRangePresetLabels()
-			if a.searchTimePreset < 0 || a.searchTimePreset >= len(timeLabels) {
-				a.searchTimePreset = 0
-			}
-			curTimeLabel := timeLabels[a.searchTimePreset]
-			if ui.Select(c.Key("search-time-sel"), &curTimeLabel, timeLabels).Width(124).Changed() {
-				for i, lb := range timeLabels {
-					if lb == curTimeLabel {
-						a.searchTimePreset = i
-						break
-					}
+			timeValues := []string{"0", "1", "2", "3", "4", "5", "6"}
+			ui.SelectNamed(timePresetStrSig, timeValues, func(v string) string {
+				labels := timeRangePresetLabels()
+				if idx, err := strconv.Atoi(v); err == nil && idx >= 0 && idx < len(labels) {
+					return labels[idx]
 				}
-				a.searchPageOffset = 0
-				a.searchDirty = true
-			}
+				return labels[0]
+			}).Key("search-time-sel").Style(s.Width(124))
 
 			// Min Size dropdown
-			sizeLabels := []string{locales.AnySize(), locales.SizeOver1MB(), locales.SizeOver10MB(), locales.SizeOver100MB(), locales.SizeOver1GB()}
-			if a.searchSizePreset < 0 || a.searchSizePreset >= len(sizeLabels) {
-				a.searchSizePreset = 0
-			}
-			curSize := sizeLabels[a.searchSizePreset]
-			if ui.Select(c.Key("search-size-sel"), &curSize, sizeLabels).Width(98).Changed() {
-				for i, lb := range sizeLabels {
-					if lb == curSize {
-						a.searchSizePreset = i
-						break
-					}
+			sizeValues := []string{"0", "1", "2", "3", "4"}
+			ui.SelectNamed(sizePresetStrSig, sizeValues, func(v string) string {
+				labels := []string{locales.AnySize(), locales.SizeOver1MB(), locales.SizeOver10MB(), locales.SizeOver100MB(), locales.SizeOver1GB()}
+				if idx, err := strconv.Atoi(v); err == nil && idx >= 0 && idx < len(labels) {
+					return labels[idx]
 				}
-				a.searchPageOffset = 0
-				a.searchDirty = true
-			}
+				return labels[0]
+			}).Key("search-size-sel").Style(s.Width(98))
 
-			if ui.Checkbox(c, &a.searchDeletedOnly, locales.DeletedFromDiskOnly()).Changed() {
-				if a.searchDeletedOnly {
-					a.searchStatusSeg = 2
-				} else if a.searchStatusSeg == 2 {
-					a.searchStatusSeg = 0
+			ui.Checkbox(deletedOnlySig, locales.DeletedFromDiskOnly())
+			ui.Checkbox(a.searchMultiVersionSig, locales.VersionsAtLeastTwo())
+
+			ui.Spacer()
+
+			ui.Button(func() string {
+				if a.searchShowAdvancedSig.Get() {
+					return locales.HideFilters()
 				}
-				a.searchPageOffset = 0
-				a.searchDirty = true
-			}
-			if ui.Checkbox(c, &a.searchMultiVersion, locales.VersionsAtLeastTwo()).Changed() {
-				a.searchPageOffset = 0
-				a.searchDirty = true
-			}
+				return locales.AdvancedFilters()
+			}).Style(s.Padding(5, 12), s.Radius(6), s.FontSize(11.5)).OnClick(func() {
+				a.searchShowAdvancedSig.Set(!a.searchShowAdvancedSig.Peek())
+			})
 
-			ui.Spacer(c)
-
-			advLabel := locales.AdvancedFilters()
-			if a.searchShowAdvanced {
-				advLabel = locales.HideFilters()
-			}
-			if compactButton(c, advLabel).Clicked() {
-				a.searchShowAdvanced = !a.searchShowAdvanced
-			}
-
-			if a.hasActiveSearchFilters() {
-				if compactButton(c, locales.ResetFilters()).Clicked() {
+			ui.Show(a.hasActiveSearchFiltersReactive, func() {
+				compactButton(locales.ResetFilters()).OnClick(func() {
 					a.resetSearchFilters()
-				}
-			}
+				})
+			})
 		})
 
-		// Custom Date Range Row (when Custom Date Range is chosen)
-		if a.searchTimePreset == timePresetCustom {
-			if renderDateRangeInputs(c, "search", &a.searchDateFrom, &a.searchDateFromText, &a.searchDateTo, &a.searchDateToText) {
+		// Custom Date Range Row
+		ui.Show(func() bool { return a.searchTimePresetSig.Get() == timePresetCustom }, func() {
+			renderDateRangeInputs("search", &a.searchDateFrom, a.searchDateFromTextSig, &a.searchDateTo, a.searchDateToTextSig, func() {
+				a.searchDateFromText = a.searchDateFromTextSig.Peek()
+				a.searchDateToText = a.searchDateToTextSig.Peek()
 				a.searchPageOffset = 0
-				a.searchDirty = true
-			}
-		}
+				a.searchPageOffsetSig.Set(0)
+				bumpSig(a.searchDataRevSig)
+			})
+		})
 
 		// Secondary Advanced Filter Row (Status, Max Size, Path Prefix, Extensions)
-		if a.searchShowAdvanced {
-			ui.Row(c).
-				AlignItems(ui.Center).
-				Wrap().
-				Gap(8).
-				Padding(7, 10).
-				Radius(7).
-				Background(p.subtleBg).
-				Border(1, p.borderSoft).
+		ui.Show(a.searchShowAdvancedSig, func() {
+			ui.Row().
+				Style(s.Align(s.Center), s.Wrap(true), s.Gap(8), s.Padding(7, 10), s.Radius(7), s.Background(p.subtleBg), s.BorderWidth(1), s.BorderColor(p.borderSoft)).
 				Children(func() {
-					if ui.Segmented(c, &a.searchStatusSeg, locales.AllStatus(), locales.OnDiskOnly(), locales.DeletedOnly()).Changed() {
-						a.searchDeletedOnly = a.searchStatusSeg == 2
-						a.searchPageOffset = 0
-						a.searchDirty = true
-					}
+					ui.Segmented(a.searchStatusSegSig, locales.AllStatus(), locales.OnDiskOnly(), locales.DeletedOnly())
 
-					ui.Text(c, locales.MaxSize()).FontSize(11.5).TextColor(p.muted).SingleLine()
-					maxSizeLabels := []string{locales.AnySize(), locales.SizeUnder1MB(), locales.SizeUnder10MB(), locales.SizeUnder100MB(), locales.SizeUnder1GB()}
-					if a.searchMaxSizePreset < 0 || a.searchMaxSizePreset >= len(maxSizeLabels) {
-						a.searchMaxSizePreset = 0
-					}
-					curMaxSize := maxSizeLabels[a.searchMaxSizePreset]
-					if ui.Select(c.Key("search-max-size-sel"), &curMaxSize, maxSizeLabels).MinWidth(0).Width(98).Changed() {
-						for i, lb := range maxSizeLabels {
-							if lb == curMaxSize {
-								a.searchMaxSizePreset = i
-								break
-							}
+					ui.Text(locales.MaxSize()).Style(s.FontSize(11.5), s.TextColor(p.muted), s.SingleLine(true))
+					maxSizeValues := []string{"0", "1", "2", "3", "4"}
+					ui.SelectNamed(maxSizePresetStrSig, maxSizeValues, func(v string) string {
+						labels := []string{locales.AnySize(), locales.SizeUnder1MB(), locales.SizeUnder10MB(), locales.SizeUnder100MB(), locales.SizeUnder1GB()}
+						if idx, err := strconv.Atoi(v); err == nil && idx >= 0 && idx < len(labels) {
+							return labels[idx]
 						}
-						a.searchPageOffset = 0
-						a.searchDirty = true
-					}
+						return labels[0]
+					}).Key("search-max-size-sel").Style(s.MinWidth(0), s.Width(98))
 
-					if ui.TextInput(c.Key("search-path-prefix"), &a.searchPathPrefix).
-						Placeholder(locales.PathPrefixEGDesigns()).
-						Grow(1).
-						MinWidth(140).
-						MaxWidth(210).
-						Changed() {
-						a.searchPageOffset = 0
-						a.searchDirty = true
-					}
+					ui.TextInput(a.searchPathPrefixSig).
+						Placeholder(locales.PathPrefixEGDesigns()).Key("search-path-prefix").
+						Style(s.Grow(1), s.MinWidth(140), s.MaxWidth(210))
 
-					if ui.TextInput(c.Key("inc-ext"), &a.searchIncludeExts).
-						Placeholder(locales.IncludeExtPdfZIP()).
-						Grow(1).
-						MinWidth(128).
-						MaxWidth(175).
-						Changed() {
-						a.searchPageOffset = 0
-						a.searchDirty = true
-					}
-					if ui.TextInput(c.Key("exc-ext"), &a.searchExcludeExts).
-						Placeholder(locales.ExcludeExtTmpMp4()).
-						Grow(1).
-						MinWidth(128).
-						MaxWidth(175).
-						Changed() {
-						a.searchPageOffset = 0
-						a.searchDirty = true
-					}
+					ui.TextInput(a.searchIncludeExtsSig).
+						Placeholder(locales.IncludeExtPdfZIP()).Key("inc-ext").
+						Style(s.Grow(1), s.MinWidth(128), s.MaxWidth(175))
+
+					ui.TextInput(a.searchExcludeExtsSig).
+						Placeholder(locales.ExcludeExtTmpMp4()).Key("exc-ext").
+						Style(s.Grow(1), s.MinWidth(128), s.MaxWidth(175))
 				})
-		}
+		})
 
-		if !hasIdx && (!a.searchAllRepos || len(anyStats) == 0) {
-			card(c, func() {
+		// Body: No Index / Summary + Results / Inspector
+		ui.Show(func() bool { return !hasIndexMemo.Get() }, func() {
+			card(func() {
 				emptyState(
-					c,
 					iconSearch,
 					locales.NoIndexedSnapshotsYet(),
 					locales.ClickUpdateIndexToScanSnapshotTrees(),
 					locales.UpdateIndex(),
 					func() {
+						_, st := a.activeRepoState()
 						if a.manager != nil && st.Connected() {
 							a.triggerIndexActiveRepo()
 						} else {
-							a.activeNav = navBackups
+							a.switchNavTo(navBackups)
 						}
 					},
 				)
-			}).Grow(1)
-			return
-		}
-
-		prevSort := a.searchSort
-		a.recomputeSearchIfNeeded()
-
-		// Summary bar
-		ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
-			ui.Text(c, locales.MatchedItemsSummary(a.searchResult.TotalMatched, formatBytes(a.searchResult.TotalBytes))).
-				FontSize(12).FontFeatures("tnum").TextColor(p.muted)
-			ui.Spacer(c)
-			if hasIdx && idxStats.SnapshotCount > 0 {
-				ui.Text(c, locales.IndexSyncedSnapshots(idxStats.SnapshotCount)).
-					FontSize(11.5).FontFeatures("tnum").TextColor(p.muted)
-			}
-			if hasIdx && !idxStats.UpdatedAt.IsZero() {
-				ui.Text(c, locales.DagCacheSummary(idxStats.CachedDirs, formatShortTime(idxStats.UpdatedAt))).
-					FontSize(11.5).FontFeatures("tnum").TextColor(p.muted)
-			}
-		})
-
-		if len(a.searchResult.Items) == 0 {
-			card(c, func() {
-				if idxStats.Indexing && !a.hasActiveSearchFilters() && strings.TrimSpace(a.searchQuery) == "" {
-					lbl := locales.Indexing()
-					if idxStats.ProgressDirs > 0 {
-						lbl = locales.IndexingDirsProgress(int(idxStats.ProgressDirs))
+			}).Style(s.Grow(1))
+		}, func() {
+			// Summary bar
+			ui.Row().Style(s.Align(s.Center), s.Gap(10)).Children(func() {
+				ui.Text(func() string {
+					res := searchResultMemo.Get()
+					return locales.MatchedItemsSummary(res.TotalMatched, formatBytes(res.TotalBytes))
+				}).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(p.muted))
+				ui.Spacer()
+				ui.Text(func() string {
+					a.stateRev.Get()
+					a.searchDataRevSig.Get()
+					prof, _ := a.activeRepoState()
+					idxStats, hasIdx := a.indexer.Stats(prof.ID)
+					if !hasIdx || idxStats.SnapshotCount <= 0 {
+						return ""
 					}
-					ui.Column(c).Grow(1).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-						ui.Text(c, lbl).TextColor(p.muted)
-					})
-					return
-				}
-				emptyState(c, iconSearch, locales.NoMatchingItems(), "", "", nil)
-			}).Grow(1)
-			return
-		}
+					return locales.IndexSyncedSnapshots(idxStats.SnapshotCount)
+				}).Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(p.muted))
+				ui.Text(func() string {
+					a.stateRev.Get()
+					a.searchDataRevSig.Get()
+					prof, _ := a.activeRepoState()
+					idxStats, hasIdx := a.indexer.Stats(prof.ID)
+					if !hasIdx || idxStats.UpdatedAt.IsZero() {
+						return ""
+					}
+					return locales.DagCacheSummary(idxStats.CachedDirs, formatShortTime(idxStats.UpdatedAt))
+				}).Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(p.muted))
+			})
 
-		inspectorOpen := a.searchSelectedRow >= 0 && a.searchSelectedRow < len(a.searchResult.Items)
-
-		// Results Table + Optional Version Inspector Split
-		buildTable := func() {
-			cols := []ui.TableColumn{
-				{ID: "path", Title: locales.Path(), Width: 315, MinWidth: 160, Sortable: true},
-				{ID: "status", Title: locales.Status(), Width: 86},
-				{ID: "size", Title: locales.Size(), Width: 96, Align: ui.End, Sortable: true},
-				{ID: "versions", Title: locales.Versions(), Width: 78, Align: ui.End, Sortable: true},
-				{ID: "last", Title: locales.LastSeen(), Width: 144, Sortable: true},
-				{ID: "source", Title: locales.Source(), Width: 205, Sortable: true},
-			}
-			if inspectorOpen {
-				cols = []ui.TableColumn{
-					{ID: "path", Title: locales.Path(), Width: 180, MinWidth: 130, Sortable: true},
-					{ID: "status", Title: locales.Status(), Width: 70},
-					{ID: "size", Title: locales.Size(), Width: 80, Align: ui.End, Sortable: true},
-					{ID: "versions", Title: locales.Versions(), Width: 70, Align: ui.End, Sortable: true},
-					{ID: "last", Title: locales.LastSeen(), Width: 146, Sortable: true},
-					{ID: "source", Title: locales.Source(), Width: 96, Sortable: true},
-				}
-			}
-			a.searchTable.Selected = &a.searchSelectedRow
-			a.searchTable.Sort = &a.searchSort
-
-			indexingByRepo := make(map[string]bool, len(anyStats)+1)
-			for _, rs := range anyStats {
-				if rs.Indexing {
-					indexingByRepo[rs.RepoID] = true
-				}
-			}
-			if idxStats.Indexing && prof.ID != "" {
-				indexingByRepo[prof.ID] = true
-			}
-
-			ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Gap(8).Children(func() {
-				tblCard := card(c, func() {
-					ui.Table(c, &a.searchTable, cols, len(a.searchResult.Items), func(row, col int) {
-						it := a.searchResult.Items[row]
-						selected := row == a.searchSelectedRow
-						primary, secondary, iconAccent := tableRowColors(c, selected)
-						switch col {
-						case 0:
-							rowIncomplete := indexingByRepo[it.RepoID]
-							nameColor := primary
-							dirIconColor := iconAccent
-							if rowIncomplete {
-								if selected {
-									nameColor = secondary
-									dirIconColor = secondary
-								} else {
-									nameColor = p.muted
-									dirIconColor = p.muted
-								}
+			ui.Show(func() bool { return len(itemsMemo.Get()) == 0 }, func() {
+				card(func() {
+					ui.Dynamic(func() {
+						a.stateRev.Get()
+						a.searchDataRevSig.Get()
+						prof, _ := a.activeRepoState()
+						idxStats, _ := a.indexer.Stats(prof.ID)
+						if idxStats.Indexing && !a.hasActiveSearchFiltersReactive() && strings.TrimSpace(a.searchQuerySig.Get()) == "" {
+							lbl := locales.Indexing()
+							if idxStats.ProgressDirs > 0 {
+								lbl = locales.IndexingDirsProgress(int(idxStats.ProgressDirs))
 							}
-							r := ui.Row(c).AlignItems(ui.Center).Gap(7).Children(func() {
-								if it.IsDir {
-									ui.Icon(c, iconFolder).FontSize(14).TextColor(dirIconColor)
-								} else {
-									ui.Icon(c, iconFile).FontSize(14).TextColor(secondary)
-								}
-								ui.Text(c, it.Path).TextColor(nameColor).SingleLine()
+							ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+								ui.Text(lbl).Style(s.TextColor(p.muted))
 							})
-							r.ContextMenu(func(m *ui.Menu) {
+							return
+						}
+						emptyState(iconSearch, locales.NoMatchingItems(), "", "", nil)
+					})
+				}).Style(s.Grow(1))
+			}, func() {
+				buildTable := func(compact bool) {
+					cols := []ui.TableColumn{
+						{ID: "path", Title: locales.Path(), Width: 315, MinWidth: 160, Sortable: true},
+						{ID: "status", Title: locales.Status(), Width: 86},
+						{ID: "size", Title: locales.Size(), Width: 96, Align: s.End, Sortable: true},
+						{ID: "versions", Title: locales.Versions(), Width: 78, Align: s.End, Sortable: true},
+						{ID: "last", Title: locales.LastSeen(), Width: 144, Sortable: true},
+						{ID: "source", Title: locales.Source(), Width: 205, Sortable: true},
+					}
+					if compact {
+						cols = []ui.TableColumn{
+							{ID: "path", Title: locales.Path(), Width: 180, MinWidth: 130, Sortable: true},
+							{ID: "status", Title: locales.Status(), Width: 70},
+							{ID: "size", Title: locales.Size(), Width: 80, Align: s.End, Sortable: true},
+							{ID: "versions", Title: locales.Versions(), Width: 70, Align: s.End, Sortable: true},
+							{ID: "last", Title: locales.LastSeen(), Width: 146, Sortable: true},
+							{ID: "source", Title: locales.Source(), Width: 96, Sortable: true},
+						}
+					}
+
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Gap(8)).Children(func() {
+						card(func() {
+							tbl := ui.Table(itemsMemo, searchItemKey, cols, func(it index.SearchItem, col int) {
+								itemKey := searchItemKey(it)
+								isSel := func() bool { return a.searchSelectedKeySig.Get() == itemKey }
+								primaryCol := func() s.Color {
+									c1, _, _ := tableRowColors(isSel())
+									return c1
+								}
+								secondaryCol := func() s.Color {
+									_, c2, _ := tableRowColors(isSel())
+									return c2
+								}
+								iconAccentCol := func() s.Color {
+									_, _, c3 := tableRowColors(isSel())
+									return c3
+								}
+
+								switch col {
+								case 0:
+									isIncomplete := func() bool {
+										a.stateRev.Get()
+										if a.indexer == nil || it.RepoID == "" {
+											return false
+										}
+										if st, ok := a.indexer.Stats(it.RepoID); ok && st.Indexing {
+											return true
+										}
+										return false
+									}
+									nameColor := func() s.Color {
+										sel := isSel()
+										c1, c2, _ := tableRowColors(sel)
+										if isIncomplete() {
+											if sel {
+												return c2
+											}
+											return p.muted
+										}
+										return c1
+									}
+									dirIconColor := func() s.Color {
+										sel := isSel()
+										_, c2, c3 := tableRowColors(sel)
+										if isIncomplete() {
+											if sel {
+												return c2
+											}
+											return p.muted
+										}
+										return c3
+									}
+									ui.Row().Style(s.Align(s.Center), s.Gap(7)).Children(func() {
+										if it.IsDir {
+											ui.Icon(iconFolder).Style(s.FontSize(14), s.TextColor(dirIconColor))
+										} else {
+											ui.Icon(iconFile).Style(s.FontSize(14), s.TextColor(secondaryCol))
+										}
+										ui.Text(it.Path).Style(s.TextColor(nameColor), s.SingleLine(true))
+									})
+								case 1:
+									if it.OnDisk {
+										tableStatusPillDyn(isSel, locales.OnDisk(), s.Palette.Success, p.successSoft)
+									} else {
+										tableStatusPillDyn(isSel, locales.Deleted(), s.Palette.Danger, p.dangerSoft)
+									}
+								case 2:
+									ui.Text(formatBytes(it.LatestSize)).Style(s.FontFeatures("tnum"), s.TextColor(primaryCol), s.SingleLine(true))
+								case 3:
+									ui.Text(intToStr(it.Versions)).Style(s.FontFeatures("tnum"), s.TextColor(primaryCol), s.SingleLine(true))
+								case 4:
+									ui.Text(formatShortTime(it.LastSeen)).Style(s.FontFeatures("tnum"), s.TextColor(secondaryCol), s.SingleLine(true))
+								case 5:
+									_ = iconAccentCol
+									srcText := it.Source.Path
+									allRepos := a.searchAllReposSig.Peek()
+									if compact && !allRepos && srcText != "" && len([]rune(srcText)) > 16 {
+										srcText = filepath.Base(srcText)
+									}
+									if allRepos && it.RepoName != "" {
+										srcText = "[" + it.RepoName + "] " + srcText
+									}
+									maxChars := 32
+									if compact {
+										maxChars = 18
+									}
+									ui.Text(shortenMiddle(srcText, maxChars)).Style(s.TextColor(secondaryCol), s.SingleLine(true))
+								}
+							}).Sort(a.searchSortSig).Select(a.searchSelectedKeySig).CellMenu(func(m *ui.Menu, it index.SearchItem, _ int) {
 								if !it.IsDir && a.desktopRunning {
-									if m.Item(locales.SaveFile()).Chosen() {
+									m.Item(locales.SaveFile()).OnClick(func() {
 										go a.saveSingleObjectInteractive(it.RepoID, it.LatestObjectID, it.Name)
-									}
+									})
 								}
-								if m.Item(locales.Restore()).Chosen() {
+								m.Item(locales.Restore()).OnClick(func() {
 									a.openRestoreModal(it.RepoID, it.LatestObjectID, it.Name)
-								}
+								})
 								if it.LatestSnapshotID != "" {
-									if m.Item(locales.OpenSnapshot()).Chosen() {
+									m.Item(locales.OpenSnapshot()).OnClick(func() {
 										a.openSnapshotByID(it.RepoID, it.Source, it.LatestSnapshotID)
-									}
-									if m.Item(locales.CompareProgress()).Chosen() {
+									})
+									m.Item(locales.CompareProgress()).OnClick(func() {
 										a.openDiffForSource(it.Source, "", it.LatestSnapshotID)
-									}
+									})
 								}
 								m.Separator()
-								if m.Item(locales.Copy()).Chosen() {
+								m.Item(locales.Copy()).OnClick(func() {
 									if a.desktopRunning {
 										mygo.Clipboard.WriteText(it.FullHostPath())
 									}
 									a.toast(locales.CopiedToClipboard(), false)
-								}
-							})
-						case 1:
-							if it.OnDisk {
-								tableStatusPill(c, selected, locales.OnDisk(), c.Theme().Success, p.successSoft)
-							} else {
-								tableStatusPill(c, selected, locales.Deleted(), c.Theme().Danger, p.dangerSoft)
-							}
-						case 2:
-							ui.Text(c, formatBytes(it.LatestSize)).FontFeatures("tnum").TextColor(primary).SingleLine()
-						case 3:
-							ui.Text(c, intToStr(it.Versions)).FontFeatures("tnum").TextColor(primary).SingleLine()
-						case 4:
-							ui.Text(c, formatShortTime(it.LastSeen)).FontFeatures("tnum").TextColor(secondary).SingleLine()
-						case 5:
-							srcText := it.Source.Path
-							if inspectorOpen && !a.searchAllRepos && srcText != "" && len([]rune(srcText)) > 16 {
-								srcText = filepath.Base(srcText)
-							}
-							if a.searchAllRepos && it.RepoName != "" {
-								srcText = "[" + it.RepoName + "] " + srcText
-							}
-							maxChars := 32
-							if inspectorOpen {
-								maxChars = 18
-							}
-							ui.Text(c, shortenMiddle(srcText, maxChars)).TextColor(secondary).SingleLine()
-						}
-					}).Grow(1)
+								})
+							}).Style(s.Grow(1))
+							tbl.Rows.KeepAccent()
+						}).Style(s.Grow(1), s.Padding(0))
 
-					if a.searchSort != prevSort {
-						a.searchPageOffset = 0
-						a.searchDirty = true
-						c.Invalidate()
-					}
-				})
-				tblCard.Grow(1).Padding(0)
-
-				prevOffset := a.searchPageOffset
-				renderPaginationBar(c, "search", &a.searchPageOffset, defaultTablePageSize, a.searchResult.TotalMatched)
-				if a.searchPageOffset != prevOffset {
-					a.searchSelectedRow = -1
-					a.searchDirty = true
-					c.Invalidate()
+						renderPaginationBar("search", a.searchPageOffsetSig, defaultTablePageSize, func() int {
+							return searchResultMemo.Get().TotalMatched
+						}, func(next int) {
+							a.searchPageOffset = next
+							a.searchSelectedRow = -1
+							a.searchSelectedKeySig.Set("")
+						})
+					})
 				}
-			})
-		}
 
-		if inspectorOpen {
-			selectedItem := a.searchResult.Items[a.searchSelectedRow]
-			ui.SplitPercent(c, &a.searchDetailSplit, func() {
-				ui.Column(c).Fill().Margin(0, 8, 0, 0).Children(buildTable)
-			}, func() {
-				a.renderSearchInspector(c, selectedItem)
-			}).SplitReset(64).Grow(1)
-		} else {
-			buildTable()
-		}
+				ui.Show(inspectorOpenMemo, func() {
+					ui.SplitPercent(a.searchDetailSplitSig, func() {
+						ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Margin(0, 8, 0, 0)).Children(func() {
+							buildTable(true)
+						})
+					}, func() {
+						ui.Dynamic(func() {
+							item := selectedItemMemo.Get()
+							if item == nil {
+								return
+							}
+							a.renderSearchInspector(*item)
+						})
+					}).Reset(64).Limits(ui.SplitLimits{FirstMin: 360, SecondMin: 280}).Style(s.Grow(1))
+				}, func() {
+					buildTable(false)
+				})
+			})
+		})
 	})
 }
 
-func (a *App) renderSearchInspector(c *ui.Context, item index.SearchItem) {
-	p := paletteOf(c)
-	if a.searchVerItemPath != item.Path {
-		a.searchVerItemPath = item.Path
-		a.searchVerLimit = defaultVersionPageSize
-		a.searchVerFilter = ""
-	}
-	if a.searchVerLimit <= 0 {
-		a.searchVerLimit = defaultVersionPageSize
-	}
+func (a *App) renderSearchInspector(item index.SearchItem) {
+	p := paletteOf()
+
+	verFilterSig := ui.NewSignal("")
+	verLimitSig := ui.NewSignal(defaultVersionPageSize)
+
+	watchChange(verFilterSig.Get, func(v, _ string) {
+		a.searchVerFilter = v
+		verLimitSig.Set(defaultVersionPageSize)
+	})
 
 	history := item.History
 	if len(history) == 0 && a.indexer != nil {
@@ -661,116 +859,117 @@ func (a *App) renderSearchInspector(c *ui.Context, item index.SearchItem) {
 		titleColor = p.muted
 	}
 
-	card(c, func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+	card(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 			if item.IsDir {
-				ui.Icon(c, iconFolder).FontSize(16).TextColor(p.accent)
+				ui.Icon(iconFolder).Style(s.FontSize(16), s.TextColor(p.accent))
 			} else {
-				ui.Icon(c, iconFile).FontSize(16).TextColor(p.accent)
+				ui.Icon(iconFile).Style(s.FontSize(16), s.TextColor(p.accent))
 			}
-			ui.Text(c, item.Name).FontSize(14).FontWeight(600).TextColor(titleColor).Grow(1).SingleLine()
-			if compactButton(c, locales.Close()).Clicked() {
+			ui.Text(item.Name).Style(s.FontSize(14), s.FontWeight(600), s.TextColor(titleColor), s.Grow(1), s.SingleLine(true))
+			compactButton(locales.Close()).OnClick(func() {
 				a.searchSelectedRow = -1
-			}
+				a.searchSelectedKeySig.Set("")
+			})
 		})
 
-		ui.Text(c, item.FullHostPath()).Selectable().FontSize(11.5).TextColor(p.muted)
+		ui.Text(item.FullHostPath()).Selectable().Style(s.FontSize(11.5), s.TextColor(p.muted))
 
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			if item.OnDisk {
-				statusPill(c, locales.OnDisk(), c.Theme().Success, p.successSoft)
+				statusPill(locales.OnDisk(), s.Palette.Success, p.successSoft)
 			} else {
-				statusPill(c, locales.Deleted(), c.Theme().Danger, p.dangerSoft)
+				statusPill(locales.Deleted(), s.Palette.Danger, p.dangerSoft)
 			}
-			ui.Text(c, locales.FirstLastSeenSummary(formatShortTime(item.FirstSeen), formatShortTime(item.LastSeen))).
-				FontSize(11.5).TextColor(p.muted)
+			ui.Text(locales.FirstLastSeenSummary(formatShortTime(item.FirstSeen), formatShortTime(item.LastSeen))).
+				Style(s.FontSize(11.5), s.TextColor(p.muted))
 		})
 
-		ui.Box(c).Height(1).Background(p.border).Shrink(0)
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, locales.VersionHistory()).FontSize(12.5).FontWeight(600).Grow(1)
-			ui.Badge(c, intToStr(verBadgeCount))
+		ui.Box().Style(s.Height(1), s.Background(p.border), s.NoShrink(true))
+		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Text(locales.VersionHistory()).Style(s.FontSize(12.5), s.FontWeight(600), s.Grow(1))
+			ui.Badge(intToStr(verBadgeCount))
 		})
 
 		if len(history) > 4 {
-			if ui.SearchField(c.Key("ver-filter-"+item.Path), &a.searchVerFilter).
-				Placeholder(locales.FilterNotesOrTime()).
-				Changed() {
-				a.searchVerLimit = defaultVersionPageSize
-			}
+			ui.SearchField(verFilterSig).
+				Placeholder(locales.FilterNotesOrTime()).Key("ver-filter-" + item.Path)
 		}
 
-		// Filter version history by timestamp or OID when query is non-empty
-		verFilter := strings.ToLower(strings.TrimSpace(a.searchVerFilter))
-		var matchedHistory []index.VersionRecord
-		for _, ver := range history {
-			if verFilter != "" {
-				tsStr := strings.ToLower(formatTimestamp(ver.SnapshotTime))
-				oidStr := strings.ToLower(ver.ObjectID)
-				if !strings.Contains(tsStr, verFilter) && !strings.Contains(oidStr, verFilter) {
-					continue
+		ui.ScrollView().Key("ver-hist-" + item.Path).Style(s.Grow(1)).Children(func() {
+			ui.Dynamic(func() {
+				verFilter := strings.ToLower(strings.TrimSpace(verFilterSig.Get()))
+				verLimit := verLimitSig.Get()
+				if verLimit <= 0 {
+					verLimit = defaultVersionPageSize
 				}
-			}
-			matchedHistory = append(matchedHistory, ver)
-		}
 
-		totalVers := len(matchedHistory)
-		visVers := matchedHistory
-		if len(visVers) > a.searchVerLimit {
-			visVers = visVers[:a.searchVerLimit]
-		}
+				var matchedHistory []index.VersionRecord
+				for _, ver := range history {
+					if verFilter != "" {
+						tsStr := strings.ToLower(formatTimestamp(ver.SnapshotTime))
+						oidStr := strings.ToLower(ver.ObjectID)
+						if !strings.Contains(tsStr, verFilter) && !strings.Contains(oidStr, verFilter) {
+							continue
+						}
+					}
+					matchedHistory = append(matchedHistory, ver)
+				}
 
-		ui.Scroll(c.Key("ver-hist-" + item.Path)).Grow(1).Children(func() {
-			ui.Column(c).Gap(8).Children(func() {
-				for idx, ver := range visVers {
-					v := ver
-					ui.Column(c.Key(idx)).
-						Padding(10, 12).
-						Gap(6).
-						Radius(7).
-						Background(p.subtleBg).
-						Children(func() {
-							ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-								ui.Text(c, formatTimestamp(v.SnapshotTime)).FontSize(12).FontWeight(600).FontFeatures("tnum").Grow(1).SingleLine()
-								ui.Text(c, formatBytes(v.Size)).FontSize(11.5).FontFeatures("tnum").TextColor(p.muted)
-							})
-							ui.Text(c, shortenMiddle(v.ObjectID, 28)).Font("monospace").FontSize(11).TextColor(p.muted).SingleLine()
-							ui.Row(c).Gap(6).Justify(ui.End).Wrap().Padding(2, 0, 0, 0).Children(func() {
-								if v.SnapshotID != "" && item.LatestSnapshotID != "" && v.SnapshotID != item.LatestSnapshotID {
-									compactButton(c, locales.DiffLatest()).Tooltip(locales.CompareWithLatest()).Padding(4, 10).OnClick(func() {
-										a.openDiffForSource(item.Source, v.SnapshotID, item.LatestSnapshotID)
+				totalVers := len(matchedHistory)
+				visVers := matchedHistory
+				if len(visVers) > verLimit {
+					visVers = visVers[:verLimit]
+				}
+
+				ui.Column().Style(s.Gap(8)).Children(func() {
+					for idx, ver := range visVers {
+						v := ver
+						ui.Column().Key(idx).
+							Style(s.Padding(10, 12), s.Gap(6), s.Radius(7), s.Background(p.subtleBg)).
+							Children(func() {
+								ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+									ui.Text(formatTimestamp(v.SnapshotTime)).Style(s.FontSize(12), s.FontWeight(600), s.FontFeatures("tnum"), s.Grow(1), s.SingleLine(true))
+									ui.Text(formatBytes(v.Size)).Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(p.muted))
+								})
+								ui.Text(shortenMiddle(v.ObjectID, 28)).Style(s.Font("monospace"), s.FontSize(11), s.TextColor(p.muted), s.SingleLine(true))
+								ui.Row().Style(s.Gap(6), s.Justify(s.End), s.Wrap(true), s.Padding(2, 0, 0, 0)).Children(func() {
+									if v.SnapshotID != "" && item.LatestSnapshotID != "" && v.SnapshotID != item.LatestSnapshotID {
+										compactButton(locales.DiffLatest()).Tooltip(locales.CompareWithLatest()).Style(s.Padding(4, 10)).OnClick(func() {
+											a.openDiffForSource(item.Source, v.SnapshotID, item.LatestSnapshotID)
+										})
+									}
+									if v.SnapshotID != "" {
+										compactButton(locales.Locate()).Tooltip(locales.OpenSnapshot()).Style(s.Padding(4, 10)).OnClick(func() {
+											a.openSnapshotByID(item.RepoID, item.Source, v.SnapshotID)
+										})
+									}
+									if !item.IsDir && a.desktopRunning {
+										compactButton(locales.SaveProgress()).Tooltip(locales.SaveVersion()).Style(s.Padding(4, 10)).OnClick(func() {
+											go a.saveSingleObjectInteractive(item.RepoID, v.ObjectID, item.Name)
+										})
+									}
+									compactPrimaryButton(locales.Restore()).Style(s.Padding(4, 10)).OnClick(func() {
+										a.openRestoreModal(item.RepoID, v.ObjectID, item.Name)
 									})
-								}
-								if v.SnapshotID != "" {
-									compactButton(c, locales.Locate()).Tooltip(locales.OpenSnapshot()).Padding(4, 10).OnClick(func() {
-										a.openSnapshotByID(item.RepoID, item.Source, v.SnapshotID)
-									})
-								}
-								if !item.IsDir && a.desktopRunning {
-									compactButton(c, locales.SaveProgress()).Tooltip(locales.SaveVersion()).Padding(4, 10).OnClick(func() {
-										go a.saveSingleObjectInteractive(item.RepoID, v.ObjectID, item.Name)
-									})
-								}
-								compactPrimaryButton(c, locales.Restore()).Padding(4, 10).OnClick(func() {
-									a.openRestoreModal(item.RepoID, v.ObjectID, item.Name)
 								})
 							})
-						})
-				}
+					}
 
-				if rem := totalVers - len(visVers); rem > 0 {
-					ui.Row(c).Gap(6).Justify(ui.Center).Padding(4, 0).Children(func() {
-						if compactButton(c, locales.LoadMoreRemaining(rem)).Clicked() {
-							a.searchVerLimit += defaultVersionPageSize
-						}
-						if rem > defaultVersionPageSize {
-							if compactButton(c, locales.ShowAllCount(totalVers)).Clicked() {
-								a.searchVerLimit = totalVers
+					if rem := totalVers - len(visVers); rem > 0 {
+						ui.Row().Style(s.Gap(6), s.Justify(s.Center), s.Padding(4, 0)).Children(func() {
+							compactButton(locales.LoadMoreRemaining(rem)).OnClick(func() {
+								verLimitSig.Set(verLimit + defaultVersionPageSize)
+							})
+							if rem > defaultVersionPageSize {
+								compactButton(locales.ShowAllCount(totalVers)).OnClick(func() {
+									verLimitSig.Set(totalVers)
+								})
 							}
-						}
-					})
-				}
+						})
+					}
+				})
 			})
 		})
-	}).Fill().Margin(0, 0, 0, 8)
+	}).Style(s.Width(s.Fill), s.Height(s.Fill), s.Margin(0, 0, 0, 8))
 }

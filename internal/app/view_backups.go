@@ -1,20 +1,21 @@
 // @scope.file app.view_backups
-// @hash sha256:86061e8786a53e61
-// @implements spec.desktop_ui sha256:67347d72ce79be0a
-// @ref default github.com/egoist/mygo@0.9.1
-// @ref default github.com/egoist/mygo/ui@0.9.1
+// @hash sha256:2dcdbb03a03cc297
+// @implements spec.desktop_ui sha256:3041bbdcf0b5a494
+// @ref default github.com/egoist/mygo@1.0.0-beta.13
+// @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
 // @ref default config.store sha256:b49642aa028d360a
 // @ref default index.engine sha256:1aea8ec7725d31ae
 // @ref default kopia.client sha256:c1253141ff6ec455
 // @ref default kopia.manager sha256:332d271a00525eae
 // @ref default kopia.types sha256:06dd81559d688041
 // @ref default app.cache sha256:6e5e1b91e6872ef4
-// @ref default app.core sha256:4089493662be47e2
-// @ref default app.theme sha256:5167155d01845017
-// @ref default app.view_connect sha256:90b187964bdf27c9
-// @ref default app.view_diff sha256:7a1c425c5f83abf0
-// @ref default app.view_policies sha256:144a290ee4d6d2f2
-// @ref default app.view_snapshots sha256:d032290fc4d5b704
+// @ref default app.core sha256:830d7645eba5e72c
+// @ref default app.signals sha256:0be1f28dd5b20172
+// @ref default app.theme sha256:baa143a3d5228a1c
+// @ref default app.view_connect sha256:09aab3e63b0eb131
+// @ref default app.view_diff sha256:2a857cdefb2a7794
+// @ref default app.view_policies sha256:bc035c30ff149ed4
+// @ref default app.view_snapshots sha256:cf389c4bf51c404f
 // Backups dashboard view rendering repository summary metrics, backup sources, and snapshot/pause/delete actions.
 
 package app
@@ -26,6 +27,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mygopia/internal/config"
@@ -33,266 +35,274 @@ import (
 	"mygopia/locales"
 )
 
-func (a *App) renderBackupsView(c *ui.Context, prof config.RepoProfile, st kopia.RepoSnapshotState) {
-	p := paletteOf(c)
-	sources := st.SourceList()
-	idxStats, hasIdx := a.indexer.Stats(prof.ID)
+func (a *App) renderBackupsView() {
+	p := paletteOf()
 
-	ui.Scroll(c.Key("backups-scroll")).Fill().Padding(16, 20).Children(func() {
-		ui.Column(c).Gap(14).Children(func() {
-			// Summary metrics strip
-			ui.Row(c).Wrap().Gap(12).Children(func() {
-				storageTitle := "—"
-				storageSub := prof.StorageHint
-				if st.Status != nil && st.Status.Storage != "" {
-					storageTitle = strings.ToUpper(st.Status.Storage)
-					if st.ContentStats != nil && st.ContentStats.PackedBytes > 0 {
-						storageSub = formatBytes(st.ContentStats.PackedBytes)
+	ui.ScrollView().Key("backups-scroll").Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16, 20)).Children(func() {
+		ui.Dynamic(func() {
+			a.stateRev.Get()
+			prof, st := a.activeRepoState()
+			sources := st.SourceList()
+			idxStats, hasIdx := a.indexer.Stats(prof.ID)
+
+			ui.Column().Style(s.Gap(14)).Children(func() {
+				// Summary metrics strip
+				ui.Row().Style(s.Wrap(true), s.Gap(12)).Children(func() {
+					storageTitle := "—"
+					storageSub := prof.StorageHint
+					if st.Status != nil && st.Status.Storage != "" {
+						storageTitle = strings.ToUpper(st.Status.Storage)
+						if st.ContentStats != nil && st.ContentStats.PackedBytes > 0 {
+							storageSub = formatBytes(st.ContentStats.PackedBytes)
+						}
 					}
-				}
-				metricCard(c, locales.Storage(), storageTitle, shortenMiddle(storageSub, 30))
+					metricCard(locales.Storage(), storageTitle, shortenMiddle(storageSub, 30))
 
-				srcSub := ""
-				if st.Sources != nil && st.Sources.LocalHost != "" {
-					srcSub = st.Sources.LocalUsername + "@" + st.Sources.LocalHost
-				}
-				metricCard(c, locales.ActiveSources(), intToStr(len(sources)), srcSub)
-
-				idxVal := locales.NotIndexedYet()
-				idxSub := ""
-				if idxStats.Indexing {
-					idxVal = locales.Indexing()
-				} else if hasIdx {
-					if idxStats.SnapshotCount == 1 {
-						idxVal = locales.N1Snapshot()
-					} else {
-						idxVal = locales.SnapshotCount(idxStats.SnapshotCount)
+					srcSub := ""
+					if st.Sources != nil && st.Sources.LocalHost != "" {
+						srcSub = st.Sources.LocalUsername + "@" + st.Sources.LocalHost
 					}
-					idxSub = locales.IndexFilesDeletedSummary(idxStats.FileCount, idxStats.DeletedCount)
-				}
-				metricCard(c, locales.SearchIndex(), idxVal, idxSub)
+					metricCard(locales.ActiveSources(), intToStr(len(sources)), srcSub)
 
-				activeTasks := st.ActiveTaskCount()
-				taskSub := locales.AllTasksIdle()
-				if activeTasks > 0 {
-					taskSub = locales.ActiveTasksCount(activeTasks)
-				}
-				metricCard(c, locales.RunningTasks(), intToStr(activeTasks), taskSub)
-			})
+					idxVal := locales.NotIndexedYet()
+					idxSub := ""
+					if idxStats.Indexing {
+						idxVal = locales.Indexing()
+					} else if hasIdx {
+						if idxStats.SnapshotCount == 1 {
+							idxVal = locales.N1Snapshot()
+						} else {
+							idxVal = locales.SnapshotCount(idxStats.SnapshotCount)
+						}
+						idxSub = locales.IndexFilesDeletedSummary(idxStats.FileCount, idxStats.DeletedCount)
+					}
+					metricCard(locales.SearchIndex(), idxVal, idxSub)
 
-			// Action bar above Sources
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Text(c, locales.NavBackups()).FontSize(14).FontWeight(600)
-				ui.Spacer(c)
-				if len(sources) > 0 {
-					ui.Button(c, locales.BackupAll()).OnClick(func() {
-						a.triggerSnapshotAction(nil)
-					})
-				}
-				ui.PrimaryButton(c, "").Gap(6).Children(func() {
-					ui.Icon(c, iconPlus).FontSize(13.5)
-					ui.Text(c, locales.AddFolder()).SingleLine()
-				}).OnClick(func() {
-					a.newSourcePath = ""
-					a.newSourceSnapNow = true
-					a.addSourceModalOpen = true
+					activeTasks := st.ActiveTaskCount()
+					taskSub := locales.AllTasksIdle()
+					if activeTasks > 0 {
+						taskSub = locales.ActiveTasksCount(activeTasks)
+					}
+					metricCard(locales.RunningTasks(), intToStr(activeTasks), taskSub)
 				})
-			})
 
-			if len(sources) == 0 {
-				card(c, func() {
-					emptyState(
-						c,
-						iconFolder,
-						locales.NoBackupSourcesYet(),
-						locales.AddALocalFolderToStartEncrypted(),
-						locales.AddFolder(),
-						func() {
-							a.newSourcePath = ""
-							a.newSourceSnapNow = true
-							a.addSourceModalOpen = true
-						},
-					)
-				})
-				return
-			}
-
-			// Source cards
-			ui.Column(c).Gap(8).Children(func() {
-				for _, item := range sources {
-					src := item
-					srcKey := src.Source.String()
-					ui.Column(c.Key("src-"+srcKey)).
-						Padding(11, 14).
-						Gap(6).
-						Radius(8).
-						Background(p.cardBg).
-						Border(1, p.border).
-						Children(func() {
-							ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
-								ui.Icon(c, iconFolder).FontSize(16.5).TextColor(p.accent)
-								ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-									ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-										ui.Text(c, src.Source.Path).FontSize(13.5).FontWeight(600).SingleLine()
-										a.renderSourceStatusBadge(c, src.Status)
-									})
-									hostLine := src.Source.UserName + "@" + src.Source.Host
-									ui.Text(c, hostLine).FontSize(11.5).TextColor(p.muted).SingleLine()
-								})
-
-								// Quick ergonomic actions
-								ui.Row(c).Gap(6).Shrink(0).Children(func() {
-									isRunning := src.Status == "UPLOADING" || src.Status == "PENDING"
-									if isRunning {
-										ui.Button(c, locales.CancelBackup()).OnClick(func() {
-											sCopy := src.Source
-											a.cancelSnapshotAction(&sCopy)
-										})
-									} else {
-										ui.PrimaryButton(c, locales.BackupNow()).OnClick(func() {
-											sCopy := src.Source
-											a.triggerSnapshotAction(&sCopy)
-										})
-									}
-
-									if src.Status == "PAUSED" {
-										ui.Button(c, locales.Resume()).OnClick(func() {
-											sCopy := src.Source
-											a.pauseResumeSourceAction(sCopy, false)
-										})
-									} else {
-										ui.Button(c, locales.Pause()).OnClick(func() {
-											sCopy := src.Source
-											a.pauseResumeSourceAction(sCopy, true)
-										})
-									}
-
-									ui.Button(c, locales.Browse()).OnClick(func() {
-										a.openSnapshotsForSource(src.Source)
-									})
-									ui.Button(c, locales.Policy()).OnClick(func() {
-										a.openPolicyForTarget(src.Source)
-									})
-								})
-							})
-
-							// Live Upload Progress Bar when UPLOADING
-							if src.Upload != nil && (src.Status == "UPLOADING" || src.Status == "PENDING") {
-								done := src.Upload.CachedBytes + src.Upload.HashedBytes
-								var frac float64 = -1
-								if src.Upload.EstimatedBytes > 0 {
-									frac = min(1.0, float64(done)/float64(src.Upload.EstimatedBytes))
-								}
-								ui.Column(c).Gap(4).Padding(2, 0, 0, 0).Children(func() {
-									ui.Progress(c, frac).Label(locales.Uploading())
-									ui.Row(c).Gap(12).Children(func() {
-										ui.Textf(c, "%s / %s", formatBytes(done), formatBytes(src.Upload.EstimatedBytes)).
-											FontSize(11.5).FontFeatures("tnum").TextColor(p.muted)
-										if src.Upload.CurrentDirectory != "" {
-											ui.Text(c, shortenMiddle(src.Upload.CurrentDirectory, 55)).
-												FontSize(11.5).TextColor(p.muted).SingleLine()
-										}
-									})
-								})
-							}
-
-							// Metadata footer row
-							ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
-								if src.LastSnapshot != nil && !src.LastSnapshot.StartTime.IsZero() {
-									lastStr := formatShortTime(src.LastSnapshot.StartTime.Time)
-									if src.LastSnapshot.RootEntry != nil && src.LastSnapshot.RootEntry.DirSummary != nil {
-										lastStr += " · " + formatBytes(src.LastSnapshot.RootEntry.DirSummary.TotalFileSize)
-									}
-									ui.Text(c, locales.LastBackupTime(lastStr)).FontSize(11.5).FontFeatures("tnum").TextColor(p.muted)
-								} else {
-									ui.Text(c, locales.NeverBackedUp()).FontSize(11.5).TextColor(p.muted)
-								}
-
-								if src.NextSnapshotTime != nil && !src.NextSnapshotTime.IsZero() {
-									ui.Text(c, locales.NextRunTime(formatShortTime(src.NextSnapshotTime.Time))).
-										FontSize(11.5).FontFeatures("tnum").TextColor(p.muted)
-								} else if src.Schedule.Manual {
-									ui.Text(c, locales.ManualSchedule()).FontSize(11.5).TextColor(p.muted)
-								}
-
-								ui.Spacer(c)
-								ui.Row(c).AlignItems(ui.Center).Gap(6).Shrink(0).Children(func() {
-									localDir, hasLocal := a.resolveLocalDiffDir(src.Source, st)
-									if src.LastSnapshot != nil && hasLocal {
-										compactButton(c, locales.DiffLocal()).OnClick(func() {
-											a.openDiffForSource(src.Source, "", diffTargetLocalDir)
-										})
-									}
-									if a.desktopRunning && hasLocal {
-										compactButton(c, locales.RevealInFileManager()).OnClick(func() {
-											_ = mygo.Shell.OpenPath(localDir)
-										})
-									}
-									compactButton(c, locales.RemoveSource()).TextColor(c.Theme().Danger).OnClick(func() {
-										a.removeSourceAction(src.Source)
-									})
-								})
-							})
+				// Action bar above Sources
+				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+					ui.Text(locales.NavBackups()).Style(s.FontSize(14), s.FontWeight(600))
+					ui.Spacer()
+					if len(sources) > 0 {
+						ui.Button(locales.BackupAll()).OnClick(func() {
+							a.triggerSnapshotAction(nil)
 						})
+					}
+					ui.PrimaryButton("").Style(s.Gap(6)).Children(func() {
+						ui.Icon(iconPlus).Style(s.FontSize(13.5))
+						ui.Text(locales.AddFolder()).Style(s.SingleLine(true))
+					}).OnClick(func() {
+						a.newSourcePath = ""
+						a.newSourceSnapNow = true
+						a.newSourcePathSig.Set("")
+						a.newSourceSnapNowSig.Set(true)
+						a.addSourceModalOpen = true
+						a.addSourceModalOpenSig.Set(true)
+					})
+				})
+
+				if len(sources) == 0 {
+					card(func() {
+						emptyState(
+							iconFolder,
+							locales.NoBackupSourcesYet(),
+							locales.AddALocalFolderToStartEncrypted(),
+							locales.AddFolder(),
+							func() {
+								a.newSourcePath = ""
+								a.newSourceSnapNow = true
+								a.newSourcePathSig.Set("")
+								a.newSourceSnapNowSig.Set(true)
+								a.addSourceModalOpen = true
+								a.addSourceModalOpenSig.Set(true)
+							},
+						)
+					})
+					return
 				}
+
+				// Source cards
+				ui.Column().Style(s.Gap(8)).Children(func() {
+					for _, item := range sources {
+						src := item
+						srcKey := src.Source.String()
+						ui.Column().Key("src-"+srcKey).
+							Style(s.Padding(11, 14), s.Gap(6), s.Radius(8), s.Background(p.cardBg), s.BorderWidth(1), s.BorderColor(p.border)).
+							Children(func() {
+								ui.Row().Style(s.Align(s.Center), s.Gap(10)).Children(func() {
+									ui.Icon(iconFolder).Style(s.FontSize(16.5), s.TextColor(p.accent))
+									ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+										ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+											ui.Text(src.Source.Path).Style(s.FontSize(13.5), s.FontWeight(600), s.SingleLine(true))
+											a.renderSourceStatusBadge(src.Status)
+										})
+										hostLine := src.Source.UserName + "@" + src.Source.Host
+										ui.Text(hostLine).Style(s.FontSize(11.5), s.TextColor(p.muted), s.SingleLine(true))
+									})
+
+									// Quick ergonomic actions
+									ui.Row().Style(s.Gap(6), s.NoShrink(true)).Children(func() {
+										isRunning := src.Status == "UPLOADING" || src.Status == "PENDING"
+										if isRunning {
+											ui.Button(locales.CancelBackup()).OnClick(func() {
+												sCopy := src.Source
+												a.cancelSnapshotAction(&sCopy)
+											})
+										} else {
+											ui.PrimaryButton(locales.BackupNow()).OnClick(func() {
+												sCopy := src.Source
+												a.triggerSnapshotAction(&sCopy)
+											})
+										}
+
+										if src.Status == "PAUSED" {
+											ui.Button(locales.Resume()).OnClick(func() {
+												sCopy := src.Source
+												a.pauseResumeSourceAction(sCopy, false)
+											})
+										} else {
+											ui.Button(locales.Pause()).OnClick(func() {
+												sCopy := src.Source
+												a.pauseResumeSourceAction(sCopy, true)
+											})
+										}
+
+										ui.Button(locales.Browse()).OnClick(func() {
+											a.openSnapshotsForSource(src.Source)
+										})
+										ui.Button(locales.Policy()).OnClick(func() {
+											a.openPolicyForTarget(src.Source)
+										})
+									})
+								})
+
+								// Live Upload Progress Bar when UPLOADING
+								if src.Upload != nil && (src.Status == "UPLOADING" || src.Status == "PENDING") {
+									done := src.Upload.CachedBytes + src.Upload.HashedBytes
+									var frac float64 = -1
+									if src.Upload.EstimatedBytes > 0 {
+										frac = min(1.0, float64(done)/float64(src.Upload.EstimatedBytes))
+									}
+									ui.Column().Style(s.Gap(4), s.Padding(2, 0, 0, 0)).Children(func() {
+										ui.ProgressBar(frac).Label(locales.Uploading())
+										ui.Row().Style(s.Gap(12)).Children(func() {
+											ui.Textf("%s / %s", formatBytes(done), formatBytes(src.Upload.EstimatedBytes)).
+												Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(p.muted))
+											if src.Upload.CurrentDirectory != "" {
+												ui.Text(shortenMiddle(src.Upload.CurrentDirectory, 55)).
+													Style(s.FontSize(11.5), s.TextColor(p.muted), s.SingleLine(true))
+											}
+										})
+									})
+								}
+
+								// Metadata footer row
+								ui.Row().Style(s.Align(s.Center), s.Gap(12)).Children(func() {
+									if src.LastSnapshot != nil && !src.LastSnapshot.StartTime.IsZero() {
+										lastStr := formatShortTime(src.LastSnapshot.StartTime.Time)
+										if src.LastSnapshot.RootEntry != nil && src.LastSnapshot.RootEntry.DirSummary != nil {
+											lastStr += " · " + formatBytes(src.LastSnapshot.RootEntry.DirSummary.TotalFileSize)
+										}
+										ui.Text(locales.LastBackupTime(lastStr)).Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(p.muted))
+									} else {
+										ui.Text(locales.NeverBackedUp()).Style(s.FontSize(11.5), s.TextColor(p.muted))
+									}
+
+									if src.NextSnapshotTime != nil && !src.NextSnapshotTime.IsZero() {
+										ui.Text(locales.NextRunTime(formatShortTime(src.NextSnapshotTime.Time))).
+											Style(s.FontSize(11.5), s.FontFeatures("tnum"), s.TextColor(p.muted))
+									} else if src.Schedule.Manual {
+										ui.Text(locales.ManualSchedule()).Style(s.FontSize(11.5), s.TextColor(p.muted))
+									}
+
+									ui.Spacer()
+									ui.Row().Style(s.Align(s.Center), s.Gap(6), s.NoShrink(true)).Children(func() {
+										localDir, hasLocal := a.resolveLocalDiffDir(src.Source, st)
+										if src.LastSnapshot != nil && hasLocal {
+											compactButton(locales.DiffLocal()).OnClick(func() {
+												a.openDiffForSource(src.Source, "", diffTargetLocalDir)
+											})
+										}
+										if a.desktopRunning && hasLocal {
+											compactButton(locales.RevealInFileManager()).OnClick(func() {
+												_ = mygo.Shell.OpenPath(localDir)
+											})
+										}
+										compactButton(locales.RemoveSource()).Style(s.TextColor(s.Palette.Danger)).OnClick(func() {
+											a.removeSourceAction(src.Source)
+										})
+									})
+								})
+							})
+					}
+				})
 			})
 		})
 	})
 }
 
-func (a *App) renderSourceStatusBadge(c *ui.Context, status string) {
-	p := paletteOf(c)
-	t := c.Theme()
+func (a *App) renderSourceStatusBadge(status string) {
+	p := paletteOf()
+
 	switch status {
 	case "UPLOADING":
-		statusPill(c, locales.Uploading(), t.Accent, p.accentSoft)
+		statusPill(locales.Uploading(), s.Palette.Accent, p.accentSoft)
 	case "PENDING":
-		statusPill(c, locales.Pending(), t.Warning, p.warningSoft)
+		statusPill(locales.Pending(), s.Palette.Warning, p.warningSoft)
 	case "PAUSED":
-		statusPill(c, locales.Paused(), t.Warning, p.warningSoft)
+		statusPill(locales.Paused(), s.Palette.Warning, p.warningSoft)
 	case "FAILED":
-		statusPill(c, locales.Failed(), t.Danger, p.dangerSoft)
+		statusPill(locales.Failed(), s.Palette.Danger, p.dangerSoft)
 	default:
-		statusPill(c, locales.Idle(), t.Success, p.successSoft)
+		statusPill(locales.Idle(), s.Palette.Success, p.successSoft)
 	}
 }
 
-func (a *App) renderAddSourceModal(c *ui.Context) {
-	if !a.addSourceModalOpen {
-		return
-	}
-	ui.Modal(c, &a.addSourceModalOpen, func() {
-		ui.Column(c).Width(460).Gap(16).Children(func() {
-			ui.Text(c, locales.AddBackupSource()).FontSize(15.5).FontWeight(600)
-			ui.Form(c, func() {
-				ui.Field(c, locales.FolderPath(), func() {
-					ui.Row(c).Gap(8).Children(func() {
-						ui.TextInput(c.Key("new-src-path"), &a.newSourcePath).
-							Placeholder("/Users/you/Documents").
-							AutoFocus().
-							Grow(1)
-						if a.desktopRunning {
-							if ui.Button(c, locales.BrowsePicker()).Clicked() {
-								go a.pickDirectoryInto(&a.newSourcePath)
-							}
-						}
-					})
-				})
-				ui.Field(c, "", func() {
-					ui.Checkbox(c, &a.newSourceSnapNow, locales.StartFirstBackupImmediately())
+func (a *App) renderAddSourceModal() {
+	ui.Dialog(a.addSourceModalOpenSig, func(panel ui.Element) {
+		panel.Style(s.Width(460), s.Gap(16))
+		ui.Text(locales.AddBackupSource()).Style(s.FontSize(15.5), s.FontWeight(600))
+		ui.Form(func() {
+			ui.Field(locales.FolderPath(), func() {
+				ui.Row().Style(s.Gap(8)).Children(func() {
+					ui.TextInput(a.newSourcePathSig).
+						Placeholder("/Users/you/Documents").Key("new-src-path").
+						AutoFocus().
+						Style(s.Grow(1))
+					if a.desktopRunning {
+						ui.Button(locales.BrowsePicker()).OnClick(func() {
+							go a.pickDirectoryIntoSig(a.newSourcePathSig)
+						})
+					}
 				})
 			})
-			ui.Row(c).Gap(8).Justify(ui.End).Padding(4, 0, 0, 0).Children(func() {
-				if ui.Button(c, locales.Cancel()).Clicked() {
-					a.addSourceModalOpen = false
-				}
-				ui.PrimaryButton(c, locales.AddBackup()).Disabled(strings.TrimSpace(a.newSourcePath) == "").OnClick(func() {
+			ui.Field("", func() {
+				ui.Checkbox(a.newSourceSnapNowSig, locales.StartFirstBackupImmediately())
+			})
+		})
+		ui.Row().Style(s.Gap(8), s.Justify(s.End), s.Padding(4, 0, 0, 0)).Children(func() {
+			ui.Button(locales.Cancel()).OnClick(func() {
+				a.addSourceModalOpen = false
+				a.addSourceModalOpenSig.Set(false)
+			})
+			ui.PrimaryButton(locales.AddBackup()).
+				Disabled(func() bool { return strings.TrimSpace(a.newSourcePathSig.Get()) == "" }).
+				OnClick(func() {
+					a.newSourcePath = a.newSourcePathSig.Peek()
+					a.newSourceSnapNow = a.newSourceSnapNowSig.Peek()
 					folder := filepath.Clean(config.ExpandPath(a.newSourcePath))
 					snapNow := a.newSourceSnapNow
 					a.addSourceModalOpen = false
+					a.addSourceModalOpenSig.Set(false)
 					a.createSourceAction(folder, snapNow)
 				})
-			})
 		})
 	})
 }

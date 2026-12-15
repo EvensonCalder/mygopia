@@ -1,6 +1,6 @@
 // @scope.file app.cache
 // @hash sha256:6e5e1b91e6872ef4
-// @implements spec.desktop_ui sha256:67347d72ce79be0a
+// @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default golang.org/x/sync@0.25.0
 // @ref default config.store sha256:b49642aa028d360a
 // @ref default index.diff sha256:bffd1e6ac38d6e3a
@@ -8,7 +8,7 @@
 // @ref default kopia.client sha256:c1253141ff6ec455
 // @ref default kopia.manager sha256:332d271a00525eae
 // @ref default kopia.types sha256:06dd81559d688041
-// @ref default app.core sha256:4089493662be47e2
+// @ref default app.core sha256:830d7645eba5e72c
 // Coalesced singleflight RPC loaders, multi-source snapshot/policy hot caches, upfront >=0.3s cost estimation, and 60fps memoization.
 
 package app

@@ -1,8 +1,8 @@
 // @scope.file app.core
-// @hash sha256:4089493662be47e2
-// @implements spec.desktop_ui sha256:67347d72ce79be0a
-// @ref default github.com/egoist/mygo@0.9.1
-// @ref default github.com/egoist/mygo/ui@0.9.1
+// @hash sha256:830d7645eba5e72c
+// @implements spec.desktop_ui sha256:3041bbdcf0b5a494
+// @ref default github.com/egoist/mygo@1.0.0-beta.13
+// @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
 // @ref default golang.org/x/sync@0.25.0
 // @ref default config.store sha256:b49642aa028d360a
 // @ref default index.engine sha256:1aea8ec7725d31ae
@@ -12,15 +12,16 @@
 // @ref default app.cache sha256:6e5e1b91e6872ef4
 // @ref default app.icons sha256:a3df148b095e3dde
 // @ref default app.locale sha256:0ce2d55e5d85d9b3
-// @ref default app.theme sha256:5167155d01845017
-// @ref default app.view_backups sha256:86061e8786a53e61
-// @ref default app.view_connect sha256:90b187964bdf27c9
-// @ref default app.view_diff sha256:7a1c425c5f83abf0
-// @ref default app.view_policies sha256:144a290ee4d6d2f2
-// @ref default app.view_search sha256:e9ad75c5374d5129
-// @ref default app.view_snapshots sha256:d032290fc4d5b704
-// @ref default app.view_tasks_repo_settings sha256:4c6b60617687d978
-// Root immediate-mode desktop application controller, window/tray lifecycle, and two-phase repository refresh.
+// @ref default app.signals sha256:0be1f28dd5b20172
+// @ref default app.theme sha256:baa143a3d5228a1c
+// @ref default app.view_backups sha256:2dcdbb03a03cc297
+// @ref default app.view_connect sha256:09aab3e63b0eb131
+// @ref default app.view_diff sha256:2a857cdefb2a7794
+// @ref default app.view_policies sha256:bc035c30ff149ed4
+// @ref default app.view_search sha256:0eb95dcf18c33315
+// @ref default app.view_snapshots sha256:cf389c4bf51c404f
+// @ref default app.view_tasks_repo_settings sha256:646c6ad2f6ffb4f3
+// Root retained signal-driven desktop application controller, window/tray lifecycle, and two-phase repository refresh.
 
 package app
 
@@ -42,6 +43,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"golang.org/x/sync/singleflight"
 
@@ -77,6 +79,8 @@ type Options struct {
 
 // App holds the main-thread UI state and coordinates async backend operations.
 type App struct {
+	appSignals
+
 	userDataDir    string
 	cacheDir       string
 	logDir         string
@@ -141,7 +145,6 @@ type App struct {
 	snapShowIdentical   bool
 	snapLoading         bool
 	snapshots           []*kopia.Snapshot
-	snapList            ui.ListState
 	selectedSnapIdx     int
 	snapSplitWidth      float32
 	snapTimePreset      int
@@ -164,7 +167,6 @@ type App struct {
 	browserDateTo       time.Time
 	browserDateToText   string
 	browserPageOffset   int
-	browserTable        ui.ListState
 	browserSelectedRow  int
 	browserSort         ui.SortOrder
 	browserLoading      bool
@@ -207,7 +209,6 @@ type App struct {
 	searchExcludeExts    string
 	searchShowAdvanced   bool
 	searchPageOffset     int
-	searchTable          ui.ListState
 	searchSelectedRow    int
 	searchSort           ui.SortOrder
 	searchDetailSplit    float32
@@ -239,7 +240,6 @@ type App struct {
 	diffDateToText   string
 	diffFilterQuery  string
 	diffIncludeExts  string
-	diffTable        ui.ListState
 	diffSelectedRow  int
 	diffSort         ui.SortOrder
 	diffPageOffset   int
@@ -257,7 +257,6 @@ type App struct {
 
 	// Tasks & Logs state
 	tasksTab         int // 0 Tasks, 1 Server Logs
-	tasksTable       ui.ListState
 	selectedTaskRow  int
 	selectedTaskID   string
 	selectedTaskLogs []kopia.TaskLogEntry
@@ -372,6 +371,7 @@ func New(opts Options) *App {
 		restoreSkipOwners:  true,
 	}
 
+	a.initSignals()
 	a.notifyAtom.Store(a.settings.Notify)
 	a.initConnectForm()
 	a.syncSettingsDraft()
@@ -379,6 +379,7 @@ func New(opts Options) *App {
 	a.indexer = index.NewEngine(opts.CacheDir, func() {
 		a.uiUpdate(func() {
 			a.searchDirty = true
+			bumpSig(a.searchDataRevSig)
 		})
 	})
 	a.indexer.SetMaxCacheMB(a.settings.CacheMaxMB)
@@ -408,6 +409,9 @@ func (a *App) Engine() *index.Engine {
 // SetDisplayBounds sets the active monitor DIP bounds (used by desktop runtime and resolution tests).
 func (a *App) SetDisplayBounds(width, height int) {
 	a.displayBounds = mygo.Rectangle{Width: width, Height: height}
+	if a.displayBoundsSig != nil {
+		a.displayBoundsSig.Set(a.displayBounds)
+	}
 }
 
 func initialWindowSize(workArea mygo.Rectangle) (int, int) {
@@ -432,21 +436,28 @@ func (a *App) SeedRepoState(repoID string, st kopia.RepoSnapshotState) {
 		a.seededStates = make(map[string]kopia.RepoSnapshotState)
 	}
 	a.seededStates[repoID] = st
+	a.bumpState()
 }
 
 // SeedSnapshotsAndEntries populates snapshots and directory entries for headless UI tests.
 func (a *App) SeedSnapshotsAndEntries(sourceStr string, snaps []*kopia.Snapshot, entries []*kopia.DirEntry) {
 	a.snapSourceStr = sourceStr
+	a.snapSourceSig.Set(sourceStr)
 	a.setSnapshotsSlice(snaps)
 	if len(snaps) > 0 {
 		a.selectedSnapIdx = 0
+		a.selectedSnapIDSig.Set(snaps[0].ID)
 		a.browserBreadcrumbs = []dirCrumb{{Name: "", OID: snaps[0].RootID}}
 	}
 	a.setBrowserEntriesSlice(entries)
 	a.diffSourceStr = sourceStr
+	a.diffSourceSig.Set(sourceStr)
 	a.diffSnapshots = slices.Clone(snaps)
 	a.diffActiveCalcKey = ""
 	a.ensureDefaultDiffPair()
+	bumpSig(a.snapDataRevSig)
+	bumpSig(a.diffDataRevSig)
+	a.bumpState()
 }
 
 // AppVersion is the current application version of Mygopia.
@@ -512,15 +523,17 @@ func RunDesktop() error {
 
 	mygo.App.WhenReady(func() {
 		app.preferredLangs = mygo.App.PreferredLanguages()
-		setCurrentLanguage(ResolveLanguage(app.settings.Language, app.preferredLangs))
+		resolved := ResolveLanguage(app.settings.Language, app.preferredLangs)
+		setCurrentLanguage(resolved)
+		app.langSig.Set(resolved)
 		mygo.App.OnLocaleChanged(func(_ string) {
 			app.preferredLangs = mygo.App.PreferredLanguages()
-			setCurrentLanguage(ResolveLanguage(app.settings.Language, app.preferredLangs))
+			nextLang := ResolveLanguage(app.settings.Language, app.preferredLangs)
+			setCurrentLanguage(nextLang)
+			app.langSig.Set(nextLang)
 			app.setupMenus()
 			app.refreshTrayMenu()
-			if w := app.winAtom.Load(); w != nil && !w.IsDestroyed() {
-				w.Invalidate()
-			}
+			app.bumpState()
 		})
 
 		// Sync OS login-item registration with persisted preference.
@@ -566,8 +579,7 @@ func RunDesktop() error {
 			}
 			d := mygo.Screen.DisplayMatching(win.Bounds())
 			if d.Bounds.Width > 0 && d.Bounds != app.displayBounds {
-				app.displayBounds = d.Bounds
-				win.Invalidate()
+				app.SetDisplayBounds(d.Bounds.Width, d.Bounds.Height)
 			}
 		}
 		refreshDisplay()
@@ -640,37 +652,46 @@ func (a *App) exitHeadlessUI() {
 }
 
 func (a *App) uiUpdate(fn func()) {
+	wrapped := func() {
+		if fn != nil {
+			fn()
+		}
+		a.bumpState()
+	}
 	win := a.winAtom.Load()
 	if win != nil && !win.IsDestroyed() {
-		win.Update(fn)
+		win.Update(wrapped)
 		return
 	}
 	if a.desktopMode.Load() {
 		return
 	}
+	if ctx := a.uiCtxAtom.Load(); ctx != nil {
+		ctx.Post(wrapped)
+		return
+	}
 	a.uiQueueMu.Lock()
 	if a.uiBusy {
-		a.uiQueue = append(a.uiQueue, fn)
+		a.uiQueue = append(a.uiQueue, wrapped)
 		a.uiQueueMu.Unlock()
 		return
 	}
 	a.uiQueueMu.Unlock()
 	a.enterHeadlessUI()
 	defer a.exitHeadlessUI()
-	fn()
+	wrapped()
 }
 
 func (a *App) uiInvalidate() {
-	win := a.winAtom.Load()
-	if win != nil && !win.IsDestroyed() {
-		win.Invalidate()
-	}
+	a.uiUpdate(nil)
 }
 
 func (a *App) toast(msg string, isErr bool) {
 	a.uiUpdate(func() {
 		a.pendingToast = msg
 		a.pendingToastErr = isErr
+		a.toastSeq++
+		a.toastSig.Set(toastEvent{Seq: a.toastSeq, Msg: msg, IsErr: isErr})
 	})
 }
 
@@ -736,7 +757,7 @@ func (a *App) setupMenus() {
 					Label:       locales.NavSettings(),
 					Accelerator: "CmdOrCtrl+,",
 					Click: func(*mygo.MenuItem, *mygo.Window) {
-						a.uiUpdate(func() { a.activeNav = navSettings })
+						a.uiUpdate(func() { a.switchNavTo(navSettings) })
 					},
 				},
 				mygo.Separator(),
@@ -826,7 +847,7 @@ func (a *App) canRunInBackground() bool {
 }
 
 func (a *App) syncTrayVisibility() {
-	if !a.desktopRunning {
+	if !a.desktopRunning || a.window == nil {
 		return
 	}
 	if a.settings.ShowInMenuBar {
@@ -1041,6 +1062,12 @@ func (a *App) activateRepo(repoID string) {
 	a.throttleLoadedID = ""
 	a.maintLoadedID = ""
 	a.searchDirty = true
+	a.bumpState()
+	bumpSig(a.snapDataRevSig)
+	bumpSig(a.diffDataRevSig)
+	bumpSig(a.policyDataRevSig)
+	bumpSig(a.repoDataRevSig)
+	bumpSig(a.searchDataRevSig)
 
 	if a.manager == nil || repoID == "" {
 		return
@@ -1217,6 +1244,7 @@ func (a *App) triggerManualRefresh() {
 	a.refreshing = true
 	a.refreshSlow = a.estimateManualRefreshSlow(prof, st, autoIndex || activeNav == navSearch)
 	a.refreshPhase = locales.Refreshing()
+	a.bumpState()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	a.refreshCancel = cancel
@@ -1334,137 +1362,175 @@ func (a *App) triggerManualRefresh() {
 	}()
 }
 
-// View builds the entire Mygopia immediate-mode interface.
-func (a *App) View(c *ui.Context) {
-	if !a.desktopMode.Load() {
-		a.enterHeadlessUI()
-		defer a.exitHeadlessUI()
-	}
-	// Settle active language, resolution-adaptive UI zoom, and theme before building widgets.
-	setCurrentLanguage(ResolveLanguage(a.settings.Language, a.preferredLangs))
-	c.SetZoom(ComputeEffectiveZoom(
-		a.settings.UIScale,
-		a.displayBounds.Width,
-		a.displayBounds.Height,
-		c.Preferences().TextScale,
-	))
+type routeState struct {
+	nav    string
+	repoID string
+	mode   string
+}
 
-	var useDark bool
-	switch a.settings.Theme {
-	case config.ThemeDark:
-		useDark = true
-	case config.ThemeLight:
-		useDark = false
-	default:
-		useDark = c.Theme().Dark
-	}
-	c.SetTheme(buildAppTheme(useDark, a.settings.AccentColor))
+// View builds the Mygopia 1.0 retained reactive interface.
+func (a *App) View() {
+	c := ui.Current()
+	a.uiCtxAtom.Store(c)
+	ui.OnCleanup(func() {
+		a.uiCtxAtom.CompareAndSwap(c, nil)
+	})
 
+	// Reactive DPI / accessibility / user scale zoom
+	ui.Effect(func() {
+		scale := a.uiScaleSig.Get()
+		bounds := a.displayBoundsSig.Get()
+		textScale := c.Preferences().TextScale
+		c.SetZoom(ComputeEffectiveZoom(scale, bounds.Width, bounds.Height, textScale))
+	})
+
+	// Reactive Light / Dark / System theme + Accent color
+	ui.Effect(func() {
+		mode := a.themeModeSig.Get()
+		acc := a.accentSig.Get()
+		light := buildAppTheme(false, acc)
+		dark := buildAppTheme(true, acc)
+		switch mode {
+		case config.ThemeDark:
+			c.SetTheme(dark)
+		case config.ThemeLight:
+			c.SetTheme(light)
+		default:
+			c.SetThemes(light, dark)
+		}
+	})
+
+	// Drain any pending toast queued before mount, then watch future toasts.
 	if a.pendingToast != "" {
-		if a.pendingToastErr {
-			c.AddToast(ui.Toast{
-				Title:   a.pendingToast,
-				Type:    "error",
-				Timeout: 5 * time.Second,
-			})
+		msg, isErr := a.pendingToast, a.pendingToastErr
+		a.pendingToast = ""
+		a.pendingToastErr = false
+		if isErr {
+			c.AddToast(ui.Toast{Title: msg, Type: "error", Timeout: 5 * time.Second})
 		} else {
-			c.Toast(a.pendingToast)
+			c.Toast(msg)
+		}
+	}
+	watchChange(a.toastSig.Get, func(ev, _ toastEvent) {
+		if ev.Msg == "" {
+			return
 		}
 		a.pendingToast = ""
 		a.pendingToastErr = false
-	}
+		if ev.IsErr {
+			c.AddToast(ui.Toast{Title: ev.Msg, Type: "error", Timeout: 5 * time.Second})
+		} else {
+			c.Toast(ev.Msg)
+		}
+	})
+
+	// Persist sidebar custom width when user drags the splitter.
+	watchChange(a.sidebarLiveWidthSig.Get, func(w, _ float32) {
+		if a.sidebarCollapsedSig.Peek() {
+			return
+		}
+		adaptiveW := a.adaptiveSidebarWidth()
+		var newCustom float32
+		if math.Abs(float64(w-adaptiveW)) < 1.5 {
+			newCustom = 0
+		} else {
+			newCustom = min(max(w, config.SidebarMinWidth), config.SidebarMaxWidth)
+		}
+		a.sidebarLiveWidth = w
+		a.lastSidebarWidth = w
+		if a.settings.SidebarCustomWidth != newCustom {
+			a.settings.SidebarCustomWidth = newCustom
+			_ = config.Save(a.userDataDir, a.settings)
+		}
+	})
 
 	// Global keyboard shortcuts
-	if c.Shortcut(ui.Cmd, ui.KeyB) {
+	ui.Shortcut(ui.Cmd, ui.KeyB, func() {
 		a.toggleSidebarCollapsed()
-	}
-	if c.Shortcut(ui.Cmd, ui.Key1) {
+	})
+	ui.Shortcut(ui.Cmd, ui.Key1, func() {
 		a.switchNavTo(navBackups)
-	}
-	if c.Shortcut(ui.Cmd, ui.Key2) {
+	})
+	ui.Shortcut(ui.Cmd, ui.Key2, func() {
 		a.switchNavTo(navSnapshots)
-	}
-	if c.Shortcut(ui.Cmd, ui.Key3) || c.Shortcut(ui.Cmd, ui.KeyF) || c.Shortcut(ui.Cmd, ui.KeyK) {
+	})
+	focusSearch := func() {
 		a.switchNavTo(navSearch)
 		a.focusSearchNextFrame = true
+		bumpSig(a.searchFocusSeqSig)
 	}
-	if c.Shortcut(ui.Cmd, ui.Key4) {
+	ui.Shortcut(ui.Cmd, ui.Key3, focusSearch)
+	ui.Shortcut(ui.Cmd, ui.KeyF, focusSearch)
+	ui.Shortcut(ui.Cmd, ui.KeyK, focusSearch)
+	ui.Shortcut(ui.Cmd, ui.Key4, func() {
 		a.switchNavTo(navDiff)
-	}
-	if c.Shortcut(ui.Cmd, ui.Key5) {
+	})
+	ui.Shortcut(ui.Cmd, ui.Key5, func() {
 		a.switchNavTo(navPolicies)
-	}
-	if c.Shortcut(ui.Cmd, ui.Key6) {
+	})
+	ui.Shortcut(ui.Cmd, ui.Key6, func() {
 		a.switchNavTo(navTasks)
-	}
-	if c.Shortcut(ui.Cmd, ui.Key7) {
+	})
+	ui.Shortcut(ui.Cmd, ui.Key7, func() {
 		a.switchNavTo(navRepo)
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyComma) {
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyComma, func() {
 		a.switchNavTo(navSettings)
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyR) {
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyR, func() {
 		a.triggerManualRefresh()
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyEqual) || c.Shortcut(ui.Cmd|ui.Shift, ui.KeyEqual) {
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyEqual, func() {
 		a.stepUIScale(1)
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyMinus) {
+	})
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyEqual, func() {
+		a.stepUIScale(1)
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyMinus, func() {
 		a.stepUIScale(-1)
-	}
-	if c.Shortcut(ui.Cmd, ui.Key0) {
+	})
+	ui.Shortcut(ui.Cmd, ui.Key0, func() {
 		a.stepUIScale(0)
-	}
+	})
 
-	// Keep secondary splitters within ergonomic bounds without snapping back.
-	a.snapSplitWidth = min(max(a.snapSplitWidth, 220), 460)
-	a.policySplitWidth = min(max(a.policySplitWidth, 172), 360)
-	a.searchDetailSplit = min(max(a.searchDetailSplit, 45), 78)
+	p := paletteOf()
+	c.Root().Style(style.Background(p.canvas))
 
-	p := paletteOf(c)
-	c.Root().Background(p.canvas)
-
-	if a.settings.SidebarCollapsed {
-		a.renderCollapsedShell(c)
-	} else {
-		adaptiveW := a.adaptiveSidebarWidth(c)
-		if a.lastSidebarWidth > 0 && a.sidebarLiveWidth != a.lastSidebarWidth {
-			var newCustom float32
-			if math.Abs(float64(a.sidebarLiveWidth-adaptiveW)) < 1.5 {
-				a.sidebarLiveWidth = adaptiveW
-				newCustom = 0
-			} else {
-				clamped := min(max(a.sidebarLiveWidth, config.SidebarMinWidth), config.SidebarMaxWidth)
-				a.sidebarLiveWidth = clamped
-				newCustom = clamped
+	ui.DynamicOn(a.langSig.Get, func(_ string) {
+		ui.Show(a.sidebarCollapsedSig, a.renderCollapsedShell, func() {
+			adaptiveW := a.adaptiveSidebarWidth()
+			initW := adaptiveW
+			if a.settings.SidebarCustomWidth > 0 {
+				initW = min(max(a.settings.SidebarCustomWidth, config.SidebarMinWidth), config.SidebarMaxWidth)
 			}
-			if a.settings.SidebarCustomWidth != newCustom {
-				a.settings.SidebarCustomWidth = newCustom
-				_ = config.Save(a.userDataDir, a.settings)
+			a.sidebarLiveWidth = initW
+			a.lastSidebarWidth = initW
+			if a.sidebarLiveWidthSig.Peek() != initW {
+				targetW := initW
+				c.Post(func() {
+					a.sidebarLiveWidthSig.Set(targetW)
+				})
 			}
-		} else if a.settings.SidebarCustomWidth > 0 {
-			a.sidebarLiveWidth = min(max(a.settings.SidebarCustomWidth, config.SidebarMinWidth), config.SidebarMaxWidth)
-		} else {
-			a.sidebarLiveWidth = adaptiveW
-		}
-		a.lastSidebarWidth = a.sidebarLiveWidth
+			ui.Split(a.sidebarLiveWidthSig, func() {
+				a.renderSidebar()
+			}, func() {
+				a.renderMainPane()
+			}).Reset(adaptiveW).
+				Limits(ui.SplitLimits{FirstMin: config.SidebarMinWidth, FirstMax: config.SidebarMaxWidth}).
+				Style(style.Width(style.Fill), style.Height(style.Fill))
+		})
 
-		ui.Split(c, &a.sidebarLiveWidth, func() {
-			a.renderSidebar(c)
-		}, func() {
-			a.renderMainPane(c)
-		}).SplitReset(adaptiveW).Fill()
-	}
-
-	// Shared Modals
-	a.renderConnectModal(c)
-	a.renderAddSourceModal(c)
-	a.renderSnapshotModals(c)
-	a.renderPolicyModals(c)
+		// Shared Modals
+		a.renderConnectModal()
+		a.renderAddSourceModal()
+		a.renderSnapshotModals()
+		a.renderPolicyModals()
+	})
 }
 
 func (a *App) toggleSidebarCollapsed() {
 	a.settings.SidebarCollapsed = !a.settings.SidebarCollapsed
+	a.sidebarCollapsedSig.Set(a.settings.SidebarCollapsed)
 	_ = config.Save(a.userDataDir, a.settings)
 }
 
@@ -1473,6 +1539,7 @@ func (a *App) switchNavTo(nav string) {
 		return
 	}
 	a.activeNav = nav
+	a.activeNavSig.Set(nav)
 	if nav == navSnapshots && len(a.snapshots) == 0 {
 		a.reloadSnapshotsAsync()
 	}
@@ -1500,10 +1567,11 @@ func allSectionTitles() []string {
 // sectionTitleSlotWidth computes a constant pixel-exact slot width for the top toolbar's
 // section title across all 8 views in the active language, preventing horizontal jitter
 // of the adjacent repository name & status badge when switching tabs.
-func sectionTitleSlotWidth(c *ui.Context) float32 {
+func sectionTitleSlotWidth() float32 {
 	var maxW float32 = 64
+	titleStyle := style.Of(style.FontSize(15), style.FontWeight(600))
 	for _, title := range allSectionTitles() {
-		w, _ := c.MeasureText(0, ui.Span{Text: title, Size: 15, Weight: 600})
+		w := ui.ShapeText(title, titleStyle, 0).Width
 		if w > maxW {
 			maxW = w
 		}
@@ -1518,10 +1586,11 @@ func modShortcutHint(key string) string {
 	return " (Ctrl+" + key + ")"
 }
 
-func (a *App) adaptiveSidebarWidth(c *ui.Context) float32 {
+func (a *App) adaptiveSidebarWidth() float32 {
 	w := float32(162)
+	navStyle := style.Of(style.FontSize(13), style.FontWeight(500))
 	for _, title := range allSectionTitles() {
-		tw, _ := c.MeasureText(0, ui.Span{Text: title, Size: 13, Weight: 500})
+		tw := ui.ShapeText(title, navStyle, 0).Width
 		need := tw + 74 // 8 left pad + 36 icon slot + label + optional badge + 10 right pad
 		if need > w {
 			w = need
@@ -1529,7 +1598,7 @@ func (a *App) adaptiveSidebarWidth(c *ui.Context) float32 {
 	}
 	prof, _ := a.activeRepoState()
 	if prof.Name != "" {
-		tw, _ := c.MeasureText(0, ui.Span{Text: prof.Name, Size: 12.5, Weight: 600})
+		tw := ui.ShapeText(prof.Name, style.Of(style.FontSize(12.5), style.FontWeight(600)), 0).Width
 		need := tw + 108 // 8 pad + 36 icon + name + gap + chevron + pad + gap + 30 [+] btn + 8 pad
 		if need > w {
 			w = min(need, 216)
@@ -1538,49 +1607,49 @@ func (a *App) adaptiveSidebarWidth(c *ui.Context) float32 {
 	return min(max(float32(math.Ceil(float64(w))), config.SidebarMinWidth), 240)
 }
 
-func (a *App) renderSidebar(c *ui.Context) {
-	p := paletteOf(c)
-	bar := c.TitleBar()
+func (a *App) renderSidebar() {
+	c := ui.Current()
+	p := paletteOf()
 
-	ui.Column(c).
-		Fill().
-		Background(p.sidebarBg).
-		Border(0, p.border).
+	ui.Column().
+		Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(p.sidebarBg), style.BorderWidth(0), style.BorderColor(p.border)).
 		Children(func() {
 			// Window traffic-light aligned header row (matches main toolbar midline & divider)
-			topH := topBarHeight(c)
-			leftPad := float32(12)
-			if bar.Left > 0 {
-				leftPad = bar.Left + 8
-			}
-			ui.Row(c).
-				Height(topH).
-				Shrink(0).
-				Padding(0, 10, 0, leftPad).
-				AlignItems(ui.Center).
+			ui.Row().
+				Style(
+					style.NoShrink(true),
+					style.Align(style.Center),
+					style.Dynamic(func() style.Attr {
+						bar := c.TitleBar().Get()
+						leftPad := float32(12)
+						if bar.Left > 0 {
+							leftPad = bar.Left + 8
+						}
+						return style.Of(style.Height(topBarHeight()), style.Padding(0, 10, 0, leftPad))
+					}),
+				).
 				DragWindow().
 				Children(func() {
-					ui.Text(c, "Mygopia").FontSize(13.5).FontWeight(600).TextColor(p.text).SingleLine()
-					ui.Spacer(c)
+					ui.Text("Mygopia").Style(style.FontSize(13.5), style.FontWeight(600), style.TextColor(p.text), style.SingleLine(true))
+					ui.Spacer()
 				})
 
-			ui.Box(c).Height(1).Background(p.border).Shrink(0)
+			ui.Box().Style(style.Height(1), style.Background(p.border), style.NoShrink(true))
 
-			a.renderSidebarNavBody(c, false)
+			a.renderSidebarNavBody(false)
 		})
 }
 
-func (a *App) renderCollapsedShell(c *ui.Context) {
-	p := paletteOf(c)
-	prof, st := a.activeRepoState()
+func (a *App) renderCollapsedShell() {
+	p := paletteOf()
 
-	ui.Column(c).Fill().Background(p.canvas).Children(func() {
-		a.renderTopToolbar(c, prof, st, true)
-		ui.Box(c).Height(1).Background(p.border).Shrink(0)
-		ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-			a.renderSidebarNavBody(c, true)
-			ui.Box(c).Width(1).Background(p.border).Shrink(0)
-			a.renderRouteBody(c, prof, st)
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(p.canvas)).Children(func() {
+		a.renderTopToolbar(true)
+		ui.Box().Style(style.Height(1), style.Background(p.border), style.NoShrink(true))
+		ui.Row().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
+			a.renderSidebarNavBody(true)
+			ui.Box().Style(style.Width(1), style.Background(p.border), style.NoShrink(true))
+			a.renderRouteBody()
 		})
 	})
 }
@@ -1588,335 +1657,398 @@ func (a *App) renderCollapsedShell(c *ui.Context) {
 // renderSidebarNavBody renders both the expanded sidebar body and the collapsed 52px icon rail
 // using an identical vertical & horizontal grid (Padding(10, 8), Gap(6), 36x36 left icon slots),
 // guaranteeing 0.0px icon position shift when toggling collapsed/expanded and pinning Settings to the bottom.
-func (a *App) renderSidebarNavBody(c *ui.Context, collapsed bool) {
-	p := paletteOf(c)
-	prof, activeState := a.activeRepoState()
+func (a *App) renderSidebarNavBody(collapsed bool) {
+	p := paletteOf()
 
-	col := ui.Column(c).
-		Background(p.sidebarBg).
-		Padding(10, 8).
-		Gap(6).
-		AlignItems(ui.Stretch)
+	colStyle := style.Of(style.Background(p.sidebarBg), style.Padding(10, 8), style.Gap(6), style.Align(style.Stretch))
 	if collapsed {
-		col.Width(sidebarRailWidth).Shrink(0)
+		colStyle = style.Of(colStyle, style.Width(sidebarRailWidth), style.NoShrink(true))
 	} else {
-		col.Grow(1).MinHeight(0)
+		colStyle = style.Of(colStyle, style.Grow(1), style.MinHeight(0))
 	}
 
-	col.Children(func() {
+	ui.Column().Style(colStyle).Children(func() {
 		// 1. Active Repository Switcher Row (Height 36, 36x36 icon slot at X=8)
-		dotColor := p.muted
-		if activeState.Connected() {
-			dotColor = c.Theme().Success
-		} else if activeState.Starting || a.isRepoActivelyConnecting(prof, activeState) {
-			dotColor = c.Theme().Warning
-		}
-		repoTip := locales.Repositories()
-		if prof.Name != "" && prof.StorageHint != "" {
-			repoTip = prof.Name + " · " + prof.StorageHint
-		} else if prof.Name != "" {
-			repoTip = prof.Name
+		repoTipFn := func() string {
+			a.stateRev.Get()
+			prof, _ := a.activeRepoState()
+			if prof.Name != "" && prof.StorageHint != "" {
+				return prof.Name + " · " + prof.StorageHint
+			}
+			if prof.Name != "" {
+				return prof.Name
+			}
+			return locales.Repositories()
 		}
 
 		attachRepoMenus := func(btn ui.Element) {
 			btn.Menu(func(m *ui.Menu) {
+				prof, _ := a.activeRepoState()
 				for _, rp := range a.settings.Repositories {
 					repoItem := rp
 					isCurrent := repoItem.ID == a.settings.ActiveRepoID
-					if m.Item(repoItem.Name).ID(repoItem.ID).Checked(isCurrent).Chosen() && !isCurrent {
-						a.activateRepo(repoItem.ID)
-					}
+					m.Item(repoItem.Name).ID(repoItem.ID).Checked(isCurrent).OnClick(func() {
+						if !isCurrent {
+							a.activateRepo(repoItem.ID)
+						}
+					})
 				}
 				if len(a.settings.Repositories) > 0 {
 					m.Separator()
 				}
-				if m.Item(locales.AddRepository()).Chosen() {
+				m.Item(locales.AddRepository()).OnClick(func() {
 					a.openConnectWizard(true)
-				}
+				})
 				if len(a.settings.Repositories) > 1 && prof.ID != "" {
 					m.Separator()
-					if m.Item(locales.RemoveFromList()).Chosen() {
+					m.Item(locales.RemoveFromList()).OnClick(func() {
 						a.confirmRemoveRepoProfileAction(prof.ID, prof.Name)
-					}
+					})
 				}
 			})
-			if len(a.settings.Repositories) > 1 && prof.ID != "" {
-				btn.ContextMenu(func(m *ui.Menu) {
-					if m.Item(locales.RemoveFromList()).Chosen() {
+			btn.ContextMenu(func(m *ui.Menu) {
+				prof, _ := a.activeRepoState()
+				if len(a.settings.Repositories) > 1 && prof.ID != "" {
+					m.Item(locales.RemoveFromList()).OnClick(func() {
 						a.confirmRemoveRepoProfileAction(prof.ID, prof.Name)
-					}
-				})
-			}
+					})
+				}
+			})
 		}
 
 		renderRepoIconSlot := func() {
-			ui.Row(c).Size(36, 36).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Icon(c.Key("sidebar-icon-repo-top"), iconRepo).FontSize(16.5).TextColor(p.muted)
-				ui.Box(c).Absolute().Right(6).Bottom(6).Size(6, 6).Radius(99).Background(dotColor)
+			ui.Row().Style(style.Width(36), style.Height(36), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				ui.Icon(iconRepo).Key("sidebar-icon-repo-top").Style(style.FontSize(16.5), style.TextColor(p.muted))
+				ui.Box().Style(
+					style.Position(style.Absolute), style.Right(6), style.Bottom(6), style.Width(6), style.Height(6), style.Radius(99),
+					style.Background(func() style.Color {
+						a.stateRev.Get()
+						prof, activeState := a.activeRepoState()
+						if activeState.Connected() {
+							return style.Palette.Success
+						}
+						if activeState.Starting || a.isRepoActivelyConnecting(prof, activeState) {
+							return style.Palette.Warning
+						}
+						return p.muted
+					}),
+				)
 			})
 		}
 
 		if collapsed {
-			repoBtn := ui.ButtonBase(c.Key("sidebar-repo-switcher")).
-				Height(36).
-				Shrink(0).
-				Padding(0).
-				Radius(8).
-				AlignItems(ui.Center).
-				Background(ui.Transparent).
-				Label(locales.Repositories())
-			tooltipRight(c, repoBtn, repoTip)
-			if repoBtn.Hovered() {
-				repoBtn.Background(c.Theme().SurfaceHover)
-			}
+			repoBtn := ui.ButtonBase().Key("sidebar-repo-switcher").
+				Style(
+					style.Height(36), style.NoShrink(true), style.Padding(0), style.Radius(8), style.Align(style.Center),
+					style.Background(style.Transparent),
+					style.Hover(style.Background(style.Palette.SurfaceHover)),
+				).
+				Label(locales.Repositories()).
+				Tooltip(repoTipFn).TooltipPlacement(ui.Placement{Side: ui.SideRight, Offset: 6})
 			repoBtn.Children(renderRepoIconSlot)
 			attachRepoMenus(repoBtn)
 		} else {
-			ui.Row(c).Height(36).Shrink(0).AlignItems(ui.Center).Gap(4).Children(func() {
-				repoBtn := ui.ButtonBase(c.Key("sidebar-repo-switcher")).
-					Grow(1).
-					MinWidth(0).
-					Height(36).
-					Padding(0).
-					Radius(8).
-					AlignItems(ui.Center).
-					Background(p.cardBg).
-					Label(locales.Repositories())
-				tooltipBelow(c, repoBtn, repoTip)
-				if repoBtn.Hovered() {
-					repoBtn.Background(c.Theme().SurfaceHover)
-				}
+			ui.Row().Style(style.Height(36), style.NoShrink(true), style.Align(style.Center), style.Gap(4)).Children(func() {
+				repoBtn := ui.ButtonBase().Key("sidebar-repo-switcher").
+					Style(
+						style.Grow(1), style.MinWidth(0), style.Height(36), style.Padding(0), style.Radius(8), style.Align(style.Center),
+						style.Background(p.cardBg),
+						style.Hover(style.Background(style.Palette.SurfaceHover)),
+					).
+					Label(locales.Repositories()).
+					Tooltip(repoTipFn).TooltipPlacement(ui.Placement{Side: ui.SideBottom, Offset: 6})
 				repoBtn.Children(func() {
 					renderRepoIconSlot()
-					dispName := prof.Name
-					if dispName == "" {
-						dispName = locales.Repositories()
-					}
-					ui.Text(c, dispName).FontSize(12.5).FontWeight(600).Grow(1).SingleLine()
-					ui.Box(c).Width(4).Shrink(0)
-					ui.Text(c, "▾").FontSize(10).TextColor(p.muted).Shrink(0)
-					ui.Box(c).Width(8).Shrink(0)
+					ui.Text(func() string {
+						a.stateRev.Get()
+						prof, _ := a.activeRepoState()
+						if prof.Name == "" {
+							return locales.Repositories()
+						}
+						return prof.Name
+					}).Style(style.FontSize(12.5), style.FontWeight(600), style.Grow(1), style.SingleLine(true))
+					ui.Box().Style(style.Width(4), style.NoShrink(true))
+					ui.Text("▾").Style(style.FontSize(10), style.TextColor(p.muted), style.NoShrink(true))
+					ui.Box().Style(style.Width(8), style.NoShrink(true))
 				})
 				attachRepoMenus(repoBtn)
 
-				addRepoBtn := ui.Button(c, "").
+				addRepoBtn := ui.Button("").
 					Label(locales.AddRepository()).
-					Size(30, 30).
-					Shrink(0).
-					Padding(0).
-					Radius(7).
+					Style(style.Width(30), style.Height(30), style.NoShrink(true), style.Padding(0), style.Radius(7)).
 					Children(func() {
-						ui.Icon(c, iconPlus).FontSize(13)
+						ui.Icon(iconPlus).Style(style.FontSize(13))
 					})
-				tooltipBelow(c, addRepoBtn, locales.AddRepository())
-				if addRepoBtn.Clicked() {
+				tooltipBelow(addRepoBtn, locales.AddRepository())
+				addRepoBtn.OnClick(func() {
 					a.openConnectWizard(true)
-				}
+				})
 			})
 		}
 
 		// 2. Top Divider (identical vertical footprint in both collapsed & expanded states)
-		ui.Box(c).Height(1).Margin(2, 4).Background(p.borderSoft).Shrink(0)
+		ui.Box().Style(style.Height(1), style.Margin(2, 4), style.Background(p.borderSoft), style.NoShrink(true))
 
 		// 3. Shared Navigation Item Row Builder (Height 36, 36x36 left icon slot at X=8)
-		navItem := func(navID string, icon *ui.SVG, label string, badgeText string, badgeAccent bool) {
-			chosen := a.activeNav == navID
-			bg := ui.Transparent
-			if chosen {
-				bg = c.Theme().SurfacePressed
-			}
-			btn := ui.ButtonBase(c.Key("nav-" + navID)).
-				Height(36).
-				Shrink(0).
-				Padding(0).
-				Radius(8).
-				AlignItems(ui.Center).
-				Background(bg).
+		navItem := func(navID string, icon *ui.SVG, label string, badgeFn func() string, badgeAccent bool) {
+			isChosen := func() bool { return a.activeNavSig.Get() == navID }
+			btn := ui.ButtonBase().Key("nav-"+navID).
+				Style(
+					style.Height(36), style.NoShrink(true), style.Padding(0), style.Radius(8), style.Align(style.Center),
+					style.Background(style.Transparent),
+					style.Hover(style.Background(style.Palette.SurfaceHover)),
+					style.When(isChosen, style.Background(style.Palette.SurfacePressed)),
+				).
 				Label(label)
-			if !chosen && btn.Hovered() {
-				btn.Background(c.Theme().SurfaceHover)
-			}
 			if collapsed {
-				tooltipRight(c, btn, label)
+				tooltipRight(btn, label)
 			}
 			btn.Children(func() {
-				ui.Row(c).Size(36, 36).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-					ui.Icon(c.Key("nav-icon-"+navID), icon).FontSize(16.5).TextColor(p.accent)
-					if collapsed && badgeAccent && badgeText != "" {
-						ui.Box(c).Absolute().Right(6).Top(6).Size(6, 6).Radius(99).Background(c.Theme().Accent)
+				ui.Row().Style(style.Width(36), style.Height(36), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+					ui.Icon(icon).Key("nav-icon-"+navID).Style(style.FontSize(16.5), style.TextColor(p.accent))
+					if collapsed && badgeAccent && badgeFn != nil {
+						ui.Show(func() bool { return badgeFn() != "" }, func() {
+							ui.Box().Style(style.Position(style.Absolute), style.Right(6), style.Top(6), style.Width(6), style.Height(6), style.Radius(99), style.Background(style.Palette.Accent))
+						})
 					}
 				})
 				if !collapsed {
-					lblEl := ui.Text(c, label).FontSize(13).FontWeight(500).TextColor(p.text).Grow(1).SingleLine()
-					if chosen {
-						lblEl.FontWeight(600)
+					ui.Text(label).Style(
+						style.FontSize(13), style.FontWeight(500), style.TextColor(p.text), style.Grow(1), style.SingleLine(true),
+						style.When(isChosen, style.FontWeight(600)),
+					)
+					if badgeFn != nil {
+						ui.Show(func() bool { return badgeFn() != "" }, func() {
+							b := ui.Badge(badgeFn)
+							if badgeAccent {
+								b.Style(style.Background(style.Palette.Accent), style.TextColor(style.Palette.AccentText))
+							}
+						})
 					}
-					if badgeText != "" {
-						b := ui.Badge(c, badgeText)
-						if badgeAccent {
-							b.Background(c.Theme().Accent).TextColor(c.Theme().AccentText)
-						}
-					}
-					ui.Box(c).Width(10).Shrink(0)
+					ui.Box().Style(style.Width(10), style.NoShrink(true))
 				}
 			})
-			if btn.Clicked() {
+			btn.OnClick(func() {
 				a.switchNavTo(navID)
+			})
+		}
+
+		srcBadgeFn := func() string {
+			a.stateRev.Get()
+			_, st := a.activeRepoState()
+			if n := len(st.SourceList()); n > 0 {
+				return intToStr(n)
 			}
+			return ""
+		}
+		taskBadgeFn := func() string {
+			a.stateRev.Get()
+			_, st := a.activeRepoState()
+			if active := st.ActiveTaskCount(); active > 0 {
+				return intToStr(active)
+			}
+			return ""
 		}
 
-		var srcBadge string
-		if n := len(activeState.SourceList()); n > 0 {
-			srcBadge = intToStr(n)
-		}
-		var taskBadge string
-		if active := activeState.ActiveTaskCount(); active > 0 {
-			taskBadge = intToStr(active)
-		}
-
-		navItem(navBackups, iconBackups, locales.NavBackups(), srcBadge, false)
-		navItem(navSnapshots, iconSnapshots, locales.NavSnapshots(), "", false)
-		navItem(navSearch, iconSearch, locales.NavSearch(), "", false)
-		navItem(navDiff, iconDiff, locales.NavSnapshotDiff(), "", false)
-		navItem(navPolicies, iconPolicies, locales.NavPolicies(), "", false)
-		navItem(navTasks, iconTasks, locales.NavTasksLogs(), taskBadge, true)
-		navItem(navRepo, iconRepo, locales.NavRepository(), "", false)
+		navItem(navBackups, iconBackups, locales.NavBackups(), srcBadgeFn, false)
+		navItem(navSnapshots, iconSnapshots, locales.NavSnapshots(), nil, false)
+		navItem(navSearch, iconSearch, locales.NavSearch(), nil, false)
+		navItem(navDiff, iconDiff, locales.NavSnapshotDiff(), nil, false)
+		navItem(navPolicies, iconPolicies, locales.NavPolicies(), nil, false)
+		navItem(navTasks, iconTasks, locales.NavTasksLogs(), taskBadgeFn, true)
+		navItem(navRepo, iconRepo, locales.NavRepository(), nil, false)
 
 		// 4. Flexible Spacer + Bottom Divider + Bottom-Pinned Settings (identical in both states)
-		ui.Spacer(c)
-		ui.Box(c).Height(1).Margin(2, 4).Background(p.borderSoft).Shrink(0)
-		navItem(navSettings, iconSettings, locales.NavSettings(), "", false)
+		ui.Spacer()
+		ui.Box().Style(style.Height(1), style.Margin(2, 4), style.Background(p.borderSoft), style.NoShrink(true))
+		navItem(navSettings, iconSettings, locales.NavSettings(), nil, false)
 	})
 }
 
-func (a *App) renderMainPane(c *ui.Context) {
-	p := paletteOf(c)
-	prof, st := a.activeRepoState()
+func (a *App) renderMainPane() {
+	p := paletteOf()
 
-	ui.Column(c).Fill().Background(p.canvas).Children(func() {
-		a.renderTopToolbar(c, prof, st, false)
-		ui.Box(c).Height(1).Background(p.border).Shrink(0)
-		a.renderRouteBody(c, prof, st)
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(p.canvas)).Children(func() {
+		a.renderTopToolbar(false)
+		ui.Box().Style(style.Height(1), style.Background(p.border), style.NoShrink(true))
+		a.renderRouteBody()
 	})
 }
 
-func (a *App) renderTopToolbar(c *ui.Context, prof config.RepoProfile, st kopia.RepoSnapshotState, fullWindowSpan bool) {
-	p := paletteOf(c)
-	bar := c.TitleBar()
-	topH := topBarHeight(c)
-	leftPad := float32(14)
-	if fullWindowSpan && bar.Left > 0 {
-		leftPad = bar.Left + 10
-	}
-	rightPad := float32(14)
-	if bar.Right > 0 {
-		rightPad = bar.Right + 10
-	}
-	toggleTip := locales.CollapseSidebar()
-	if a.settings.SidebarCollapsed {
-		toggleTip = locales.ExpandSidebar()
-	}
+func (a *App) renderTopToolbar(fullWindowSpan bool) {
+	c := ui.Current()
+	p := paletteOf()
 
-	ui.Row(c).
-		Height(topH).
-		Shrink(0).
-		Padding(0, rightPad, 0, leftPad).
-		Gap(10).
-		AlignItems(ui.Center).
-		Background(p.canvas).
+	ui.Row().
+		Style(
+			style.NoShrink(true),
+			style.Gap(10),
+			style.Align(style.Center),
+			style.Background(p.canvas),
+			style.Dynamic(func() style.Attr {
+				bar := c.TitleBar().Get()
+				leftPad := float32(14)
+				if fullWindowSpan && bar.Left > 0 {
+					leftPad = bar.Left + 10
+				}
+				rightPad := float32(14)
+				if bar.Right > 0 {
+					rightPad = bar.Right + 10
+				}
+				return style.Of(style.Height(topBarHeight()), style.Padding(0, rightPad, 0, leftPad))
+			}),
+		).
 		DragWindow().
 		Children(func() {
-			toggleBtn := ui.Button(c, "").Label(locales.ToggleSidebar()).Padding(5, 7).Children(func() {
-				ui.Icon(c, iconSidebar).FontSize(15)
-			})
-			tooltipBelow(c, toggleBtn, toggleTip+modShortcutHint("B"))
-			if toggleBtn.Clicked() {
+			toggleBtn := ui.Button("").
+				Label(locales.ToggleSidebar()).
+				Tooltip(func() string {
+					if a.sidebarCollapsedSig.Get() {
+						return locales.ExpandSidebar() + modShortcutHint("B")
+					}
+					return locales.CollapseSidebar() + modShortcutHint("B")
+				}).
+				TooltipPlacement(ui.Placement{Side: ui.SideBottom, Offset: 6}).
+				Style(style.Padding(5, 7)).
+				Children(func() {
+					ui.Icon(iconSidebar).Style(style.FontSize(15))
+				})
+			toggleBtn.OnClick(func() {
 				a.toggleSidebarCollapsed()
-			}
-
-			ui.Row(c).Width(sectionTitleSlotWidth(c)).Shrink(0).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, a.currentSectionTitle()).FontSize(15).FontWeight(600).SingleLine()
 			})
 
-			if prof.Name != "" {
-				ui.Text(c, "·").TextColor(p.muted)
-				ui.Text(c, prof.Name).FontSize(12.5).TextColor(p.muted).SingleLine()
-			}
+			ui.Row().Style(style.Width(sectionTitleSlotWidth()), style.NoShrink(true), style.Align(style.Center)).Children(func() {
+				ui.Text(func() string {
+					a.activeNavSig.Get()
+					return a.currentSectionTitle()
+				}).Style(style.FontSize(15), style.FontWeight(600), style.SingleLine(true))
+			})
 
-			if st.Starting {
-				statusPill(c, locales.Starting(), c.Theme().Warning, p.warningSoft)
-			} else if a.isRepoActivelyConnecting(prof, st) {
-				statusPill(c, locales.ConnectingToRepository(), c.Theme().Warning, p.warningSoft)
-			} else if st.Connected() {
-				statusPill(c, locales.Connected(), c.Theme().Success, p.successSoft)
-			} else if a.manager != nil {
-				statusPill(c, locales.Disconnected(), p.muted, p.subtleBg)
-			}
-
-			ui.Spacer(c)
-
-			spinning, spinStatus := a.activeRefreshStatus(prof, st)
-			if spinning && spinStatus != "" && spinStatus != locales.ConnectingToRepository() {
-				statusPill(c, spinStatus, c.Theme().Accent, p.accentSoft)
-			}
-
-			refreshTip := locales.Refresh() + modShortcutHint("R")
-			if spinning && spinStatus != "" {
-				refreshTip = spinStatus + modShortcutHint("R")
-			}
-			refreshBtn := ui.Button(c.Key("toolbar-refresh-btn"), "").
-				Label(locales.Refresh()).
-				Padding(5, 7)
-			tooltipBelow(c, refreshBtn, refreshTip)
-			refreshBtn.Children(func() {
-				ic := ui.Icon(c.Key("toolbar-refresh-icon"), iconRefresh).FontSize(14)
-				if spinning {
-					deg := ic.Loop("spin", 850*time.Millisecond, ui.Linear) * 360
-					ic.Transform(ui.Rotation(deg)).TextColor(c.Theme().Accent)
+			ui.Dynamic(func() {
+				a.stateRev.Get()
+				prof, st := a.activeRepoState()
+				if prof.Name != "" {
+					ui.Text("·").Style(style.TextColor(p.muted))
+					ui.Text(prof.Name).Style(style.FontSize(12.5), style.TextColor(p.muted), style.SingleLine(true))
+				}
+				if st.Starting {
+					statusPill(locales.Starting(), style.Palette.Warning, p.warningSoft)
+				} else if a.isRepoActivelyConnecting(prof, st) {
+					statusPill(locales.ConnectingToRepository(), style.Palette.Warning, p.warningSoft)
+				} else if st.Connected() {
+					statusPill(locales.Connected(), style.Palette.Success, p.successSoft)
+				} else if a.manager != nil {
+					statusPill(locales.Disconnected(), p.muted, p.subtleBg)
 				}
 			})
-			if refreshBtn.Clicked() {
+
+			ui.Spacer()
+
+			ui.Dynamic(func() {
+				a.refreshRevSig.Get()
+				a.stateRev.Get()
+				prof, st := a.activeRepoState()
+				spinning, spinStatus := a.activeRefreshStatus(prof, st)
+				if spinning && spinStatus != "" && spinStatus != locales.ConnectingToRepository() {
+					statusPill(spinStatus, style.Palette.Accent, p.accentSoft)
+				}
+			})
+
+			isSpinning := ui.NewMemo(func() bool {
+				a.refreshRevSig.Get()
+				a.stateRev.Get()
+				prof, st := a.activeRepoState()
+				spinning, _ := a.activeRefreshStatus(prof, st)
+				return spinning
+			})
+
+			refreshBtn := ui.Button("").Key("toolbar-refresh-btn").
+				Label(locales.Refresh()).
+				Tooltip(func() string {
+					a.refreshRevSig.Get()
+					a.stateRev.Get()
+					prof, st := a.activeRepoState()
+					spinning, spinStatus := a.activeRefreshStatus(prof, st)
+					if spinning && spinStatus != "" {
+						return spinStatus + modShortcutHint("R")
+					}
+					return locales.Refresh() + modShortcutHint("R")
+				}).
+				TooltipPlacement(ui.Placement{Side: ui.SideBottom, Offset: 6}).
+				Style(style.Padding(5, 7))
+			refreshBtn.Children(func() {
+				ui.Show(isSpinning, func() {
+					spinLoop := ui.Loop(850*time.Millisecond, ui.Linear)
+					ui.Icon(iconRefresh).Key("toolbar-refresh-icon").Style(
+						style.FontSize(14),
+						style.TextColor(style.Palette.Accent),
+						style.Dynamic(func() style.Attr {
+							return style.Rotate(spinLoop.Get() * 360)
+						}),
+					)
+				}, func() {
+					ui.Icon(iconRefresh).Key("toolbar-refresh-icon").Style(style.FontSize(14))
+				})
+			})
+			refreshBtn.OnClick(func() {
 				a.triggerManualRefresh()
-			}
+			})
 		})
 }
 
-func (a *App) renderRouteBody(c *ui.Context, prof config.RepoProfile, st kopia.RepoSnapshotState) {
-	ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
-		switch a.activeNav {
+func (a *App) renderRouteBody() {
+	routeMemo := ui.NewMemo(func() routeState {
+		nav := a.activeNavSig.Get()
+		a.stateRev.Get()
+		prof, st := a.activeRepoState()
+		switch nav {
 		case navSettings:
-			a.renderSettingsView(c)
+			return routeState{nav: nav, mode: "settings"}
 		case navSearch:
-			a.renderSearchView(c, prof, st)
+			return routeState{nav: nav, repoID: prof.ID, mode: "search"}
 		case navTasks:
-			a.renderTasksView(c, prof, st)
+			return routeState{nav: nav, repoID: prof.ID, mode: "tasks"}
 		default:
-			if st.Connected() && a.forceOnboardingRepoID == prof.ID {
-				a.forceOnboardingRepoID = ""
-			}
 			if !st.Connected() && a.manager != nil {
 				if strings.TrimSpace(prof.StorageHint) != "" && a.forceOnboardingRepoID != prof.ID {
-					a.renderRepoConnecting(c, prof, st)
-				} else {
-					a.renderRepoOnboarding(c, prof, st)
+					return routeState{nav: nav, repoID: prof.ID, mode: "connecting"}
 				}
-				return
+				return routeState{nav: nav, repoID: prof.ID, mode: "onboarding"}
 			}
-			switch a.activeNav {
-			case navBackups:
-				a.renderBackupsView(c, prof, st)
-			case navSnapshots:
-				a.renderSnapshotsView(c, prof, st)
-			case navDiff:
-				a.renderDiffView(c, prof, st)
-			case navPolicies:
-				a.renderPoliciesView(c, prof, st)
-			case navRepo:
-				a.renderRepoView(c, prof, st)
-			default:
-				a.renderBackupsView(c, prof, st)
-			}
+			return routeState{nav: nav, repoID: prof.ID, mode: "connected"}
 		}
+	})
+
+	ui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0)).Children(func() {
+		ui.DynamicOn(routeMemo.Get, func(rs routeState) {
+			switch rs.mode {
+			case "settings":
+				a.renderSettingsView()
+			case "search":
+				a.renderSearchView()
+			case "tasks":
+				a.renderTasksView()
+			case "connecting":
+				a.renderRepoConnecting()
+			case "onboarding":
+				a.renderRepoOnboarding()
+			default:
+				switch rs.nav {
+				case navBackups:
+					a.renderBackupsView()
+				case navSnapshots:
+					a.renderSnapshotsView()
+				case navDiff:
+					a.renderDiffView()
+				case navPolicies:
+					a.renderPoliciesView()
+				case navRepo:
+					a.renderRepoView()
+				default:
+					a.renderBackupsView()
+				}
+			}
+		})
 	})
 }
 

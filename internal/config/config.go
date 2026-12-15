@@ -1,6 +1,6 @@
 // @scope.file config.store
 // @hash sha256:b49642aa028d360a
-// @implements spec.architecture sha256:de075e4493c51e2f
+// @implements spec.architecture sha256:4ebf85bc431921b3
 // Persistent settings store, Kopia/rclone binary auto-detection, and repository profile discovery.
 
 package config

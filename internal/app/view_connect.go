@@ -1,15 +1,15 @@
 // @scope.file app.view_connect
-// @hash sha256:90b187964bdf27c9
-// @implements spec.desktop_ui sha256:67347d72ce79be0a
-// @ref default github.com/egoist/mygo@0.9.1
-// @ref default github.com/egoist/mygo/ui@0.9.1
+// @hash sha256:09aab3e63b0eb131
+// @implements spec.desktop_ui sha256:3041bbdcf0b5a494
+// @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
 // @ref default config.store sha256:b49642aa028d360a
 // @ref default kopia.client sha256:c1253141ff6ec455
 // @ref default kopia.manager sha256:332d271a00525eae
 // @ref default kopia.types sha256:06dd81559d688041
-// @ref default app.core sha256:4089493662be47e2
+// @ref default app.core sha256:830d7645eba5e72c
 // @ref default app.icons sha256:a3df148b095e3dde
-// @ref default app.theme sha256:5167155d01845017
+// @ref default app.signals sha256:0be1f28dd5b20172
+// @ref default app.theme sha256:baa143a3d5228a1c
 // Repository connection and initialization wizard supporting 11 storage backends and profile management.
 
 package app
@@ -24,7 +24,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mygopia/internal/config"
@@ -180,6 +180,8 @@ func (a *App) openConnectWizard(asNewRepoProfile bool) {
 		a.connectForm.repoName = prof.Name
 	}
 	a.connectModalOpen = true
+	a.connectModalOpenSig.Set(true)
+	bumpSig(a.connectRevSig)
 }
 
 func formatRepoConnectError(st kopia.RepoSnapshotState) string {
@@ -200,392 +202,420 @@ func formatRepoConnectError(st kopia.RepoSnapshotState) string {
 	return locales.RepositoryConnectionTimedOut()
 }
 
-func (a *App) renderRepoConnecting(c *ui.Context, prof config.RepoProfile, st kopia.RepoSnapshotState) {
-	p := paletteOf(c)
-	activelyConnecting := a.isRepoActivelyConnecting(prof, st)
-	subline := strings.TrimSpace(prof.StorageHint)
-	if subline == "" {
-		subline = prof.ConfigFile
-	}
+func (a *App) renderRepoConnecting() {
+	p := paletteOf()
 
-	ui.Column(c).Fill().Padding(28).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-		card(c, func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(28), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+		ui.Dynamic(func() {
+			a.stateRev.Get()
+			prof, st := a.activeRepoState()
+			activelyConnecting := a.isRepoActivelyConnecting(prof, st)
+			subline := strings.TrimSpace(prof.StorageHint)
+			if subline == "" {
+				subline = prof.ConfigFile
+			}
+
+			card(func() {
+				ui.Row().Style(style.Align(style.Center), style.Gap(12)).Children(func() {
+					if activelyConnecting {
+						spinLoop := ui.Loop(900*time.Millisecond, ui.Linear)
+						ui.Icon(iconRefresh).Key("repo-connecting-spin").Style(
+							style.FontSize(20),
+							style.TextColor(style.Palette.Accent),
+							style.Dynamic(func() style.Attr {
+								return style.Rotate(spinLoop.Get() * 360)
+							}),
+						)
+					} else {
+						ui.Icon(iconRepo).Style(style.FontSize(20), style.TextColor(style.Palette.Warning))
+					}
+					ui.Column().Style(style.Grow(1), style.Gap(3)).Children(func() {
+						title := locales.ConnectingToRepository()
+						if !activelyConnecting {
+							title = prof.Name
+						}
+						ui.Text(title).Style(style.FontSize(15.5), style.FontWeight(600))
+						ui.Text(subline).Style(style.FontSize(12), style.TextColor(p.muted), style.SingleLine(true))
+					})
+				})
+
 				if activelyConnecting {
-					ic := ui.Icon(c.Key("repo-connecting-spin"), iconRefresh).FontSize(20).TextColor(c.Theme().Accent)
-					deg := ic.Loop("repo-conn-spin", 900*time.Millisecond, ui.Linear) * 360
-					ic.Transform(ui.Rotation(deg))
-				} else {
-					ui.Icon(c, iconRepo).FontSize(20).TextColor(c.Theme().Warning)
+					ui.Text(locales.EstablishingStorageConnectionHint()).Style(style.FontSize(12.5), style.TextColor(p.muted))
+					ui.Row().Style(style.Justify(style.End), style.Padding(4, 0, 0, 0)).Children(func() {
+						compactButton(locales.ConnectOrCreate()).OnClick(func() {
+							a.forceOnboardingRepoID = prof.ID
+							a.bumpState()
+						})
+					})
+					return
 				}
-				ui.Column(c).Grow(1).Gap(3).Children(func() {
-					title := locales.ConnectingToRepository()
-					if !activelyConnecting {
-						title = prof.Name
-					}
-					ui.Text(c, title).FontSize(15.5).FontWeight(600)
-					ui.Text(c, subline).FontSize(12).TextColor(p.muted).SingleLine()
-				})
-			})
 
-			if activelyConnecting {
-				ui.Text(c, locales.EstablishingStorageConnectionHint()).FontSize(12.5).TextColor(p.muted)
-				ui.Row(c).Justify(ui.End).Padding(4, 0, 0, 0).Children(func() {
-					if compactButton(c, locales.ConnectOrCreate()).Clicked() {
+				errMsg := formatRepoConnectError(st)
+				if errMsg != "" {
+					ui.Row().Style(style.Padding(10, 14), style.Radius(8), style.Background(p.dangerSoft), style.BorderWidth(1), style.BorderColor(style.Palette.Danger)).Children(func() {
+						ui.Text(errMsg).Style(style.TextColor(style.Palette.Danger), style.FontSize(12.5))
+					})
+				}
+
+				ui.Row().Style(style.Gap(8), style.Justify(style.End), style.Padding(4, 0, 0, 0)).Children(func() {
+					ui.Button(locales.ConnectOrCreate()).OnClick(func() {
 						a.forceOnboardingRepoID = prof.ID
-					}
+						a.bumpState()
+					})
+					ui.PrimaryButton(locales.RetryConnection()).OnClick(func() {
+						if a.manager != nil {
+							a.manager.StopRepo(prof.ID)
+						}
+						a.activateRepo(prof.ID)
+					})
 				})
-				return
-			}
-
-			errMsg := formatRepoConnectError(st)
-			if errMsg != "" {
-				ui.Row(c).Padding(10, 14).Radius(8).Background(p.dangerSoft).Border(1, c.Theme().Danger).Children(func() {
-					ui.Text(c, errMsg).TextColor(c.Theme().Danger).FontSize(12.5)
-				})
-			}
-
-			ui.Row(c).Gap(8).Justify(ui.End).Padding(4, 0, 0, 0).Children(func() {
-				if ui.Button(c, locales.ConnectOrCreate()).Clicked() {
-					a.forceOnboardingRepoID = prof.ID
-				}
-				if ui.PrimaryButton(c, locales.RetryConnection()).Clicked() {
-					if a.manager != nil {
-						a.manager.StopRepo(prof.ID)
-					}
-					a.activateRepo(prof.ID)
-				}
-			})
-		}).Width(520).Gap(14)
+			}).Style(style.Width(520), style.Gap(14))
+		})
 	})
 }
 
-func (a *App) renderRepoOnboarding(c *ui.Context, prof config.RepoProfile, st kopia.RepoSnapshotState) {
-	p := paletteOf(c)
-	ui.Scroll(c.Key("onboarding-scroll")).Fill().Padding(28).Children(func() {
-		ui.Column(c).MaxWidth(640).Margin(0, 0).Gap(16).Children(func() {
-			if st.LastError != "" && a.forceOnboardingRepoID != prof.ID {
-				errMsg := formatRepoConnectError(st)
-				ui.Row(c).Padding(10, 14).Radius(8).Background(p.dangerSoft).Border(1, c.Theme().Danger).Children(func() {
-					ui.Text(c, errMsg).TextColor(c.Theme().Danger).FontSize(12.5)
-				})
-			}
-			card(c, func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
-					ui.Icon(c, iconRepo).FontSize(20).TextColor(p.accent)
-					ui.Column(c).Grow(1).Gap(2).Children(func() {
-						ui.Text(c, locales.ConnectOrCreate()).FontSize(16).FontWeight(600)
-						ui.Text(c, prof.ConfigFile).FontSize(11.5).TextColor(p.muted).SingleLine()
+func (a *App) renderRepoOnboarding() {
+	p := paletteOf()
+	prof, st := a.activeRepoState()
+	a.connectAsNewRepo = false
+
+	ui.ScrollView().Key("onboarding-scroll").Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(28)).Children(func() {
+		ui.Column().Style(style.MaxWidth(640), style.Margin(0, 0), style.Gap(16)).Children(func() {
+			ui.Dynamic(func() {
+				a.stateRev.Get()
+				curProf, curSt := a.activeRepoState()
+				if curSt.LastError != "" && a.forceOnboardingRepoID != curProf.ID {
+					errMsg := formatRepoConnectError(curSt)
+					ui.Row().Style(style.Padding(10, 14), style.Radius(8), style.Background(p.dangerSoft), style.BorderWidth(1), style.BorderColor(style.Palette.Danger)).Children(func() {
+						ui.Text(errMsg).Style(style.TextColor(style.Palette.Danger), style.FontSize(12.5))
+					})
+				}
+			})
+			card(func() {
+				ui.Row().Style(style.Align(style.Center), style.Gap(10)).Children(func() {
+					ui.Icon(iconRepo).Style(style.FontSize(20), style.TextColor(p.accent))
+					ui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
+						ui.Text(locales.ConnectOrCreate()).Style(style.FontSize(16), style.FontWeight(600))
+						ui.Text(prof.ConfigFile).Style(style.FontSize(11.5), style.TextColor(p.muted), style.SingleLine(true))
 					})
 				})
-				ui.Box(c).Height(1).Background(p.border)
-				a.connectAsNewRepo = false
-				a.renderConnectFormFields(c, st.Algorithms)
-				ui.Box(c).Height(1).Background(p.border)
-				a.renderConnectFormActions(c, false)
+				ui.Box().Style(style.Height(1), style.Background(p.border))
+				modeSegSig := a.renderConnectFormFields(st.Algorithms)
+				ui.Box().Style(style.Height(1), style.Background(p.border))
+				a.renderConnectFormActions(false, modeSegSig)
 			})
 		})
 	})
 }
 
-func (a *App) renderConnectModal(c *ui.Context) {
-	if !a.connectModalOpen {
-		if a.connectForm.pendingCreatedRepoID != "" {
+func (a *App) renderConnectModal() {
+	p := paletteOf()
+	watchChange(a.connectModalOpenSig.Get, func(open, _ bool) {
+		a.connectModalOpen = open
+		if !open && a.connectForm.pendingCreatedRepoID != "" {
 			a.removeRepoProfileFromList(a.connectForm.pendingCreatedRepoID)
 			a.connectForm.pendingCreatedRepoID = ""
 		}
-		return
-	}
-	p := paletteOf(c)
-	_, st := a.activeRepoState()
-	ui.Modal(c, &a.connectModalOpen, func() {
-		ui.Column(c).Width(560).MaxHeight(640).Gap(14).Children(func() {
-			ui.Text(c, locales.ConnectOrCreate()).FontSize(16).FontWeight(600)
-			ui.Scroll(c.Key("connect-modal-scroll")).Grow(1).Padding(2, 6, 4, 2).Children(func() {
-				a.renderConnectFormFields(c, st.Algorithms)
-			})
-			ui.Box(c).Height(1).Background(p.border).Shrink(0)
-			a.renderConnectFormActions(c, true)
+	})
+	ui.Dialog(a.connectModalOpenSig, func(panel ui.Element) {
+		_, st := a.activeRepoState()
+		panel.Style(style.Width(560), style.MaxHeight(640), style.Gap(14))
+		ui.Text(locales.ConnectOrCreate()).Style(style.FontSize(16), style.FontWeight(600))
+		var modeSegSig *ui.Signal[int]
+		ui.ScrollView().Key("connect-modal-scroll").Style(style.Grow(1), style.Padding(2, 6, 4, 2)).Children(func() {
+			modeSegSig = a.renderConnectFormFields(st.Algorithms)
 		})
+		ui.Box().Style(style.Height(1), style.Background(p.border), style.NoShrink(true))
+		a.renderConnectFormActions(true, modeSegSig)
 	})
 }
 
-func (a *App) renderConnectFormFields(c *ui.Context, algos *kopia.SupportedAlgorithmsResponse) {
-	p := paletteOf(c)
+func (a *App) renderConnectFormFields(algos *kopia.SupportedAlgorithmsResponse) *ui.Signal[int] {
+	p := paletteOf()
 	f := &a.connectForm
 
-	ui.Column(c).Gap(16).Children(func() {
-		ui.Row(c).Children(func() {
-			ui.Segmented(c, &f.modeSeg, locales.ConnectExisting(), locales.CreateNew()).Label(locales.ConnectOrCreate())
+	modeSegSig := fieldSignal(&f.modeSeg)
+	providerSig := fieldSignal(&f.provider)
+	showAdvSig := fieldSignal(&f.showAdvanced)
+
+	watchChange(modeSegSig.Get, func(mode, _ int) {
+		if mode == 1 {
+			cur := providerSig.Peek()
+			if cur == "token" || cur == "kopia-server" {
+				f.provider = "filesystem"
+				providerSig.Set("filesystem")
+			}
+		}
+	})
+
+	ui.Column().Style(style.Gap(16)).Children(func() {
+		ui.Row().Children(func() {
+			ui.Segmented(modeSegSig, locales.ConnectExisting(), locales.CreateNew()).Label(locales.ConnectOrCreate())
 		})
 
-		// Provider selection mapped through translated labels
-		labels := make([]string, len(providerKeys))
-		curLabel := providerLabel(f.provider)
-		for i, k := range providerKeys {
-			// Token and Kopia Server only apply to Connect Existing
-			labels[i] = providerLabel(k)
-		}
-		if f.modeSeg == 1 && (f.provider == "token" || f.provider == "kopia-server") {
-			f.provider = "filesystem"
-			curLabel = providerLabel(f.provider)
-		}
-		availKeys := providerKeys
-		if f.modeSeg == 1 {
-			availKeys = providerKeys[:8]
-			labels = labels[:8]
-		}
-
-		if f.errMsg != "" {
-			ui.Row(c).Padding(8, 12).Radius(7).Background(p.dangerSoft).Border(1, c.Theme().Danger).Children(func() {
-				ui.Text(c, f.errMsg).TextColor(c.Theme().Danger).FontSize(12)
+		ui.Show(func() bool {
+			a.connectRevSig.Get()
+			return f.errMsg != ""
+		}, func() {
+			ui.Row().Style(style.Padding(8, 12), style.Radius(7), style.Background(p.dangerSoft), style.BorderWidth(1), style.BorderColor(style.Palette.Danger)).Children(func() {
+				ui.Text(func() string {
+					a.connectRevSig.Get()
+					return f.errMsg
+				}).Style(style.TextColor(style.Palette.Danger), style.FontSize(12))
 			})
-		}
+		})
 
-		ui.Form(c, func() {
+		ui.Form(func() {
 			if a.connectAsNewRepo {
-				ui.Field(c, locales.RepositoryName(), func() {
-					ui.TextInput(c.Key("conn-reponame"), &f.repoName).Placeholder("Work Backups")
+				ui.Field(locales.RepositoryName(), func() {
+					ui.TextInput(fieldSignal(&f.repoName)).Placeholder("Work Backups").Key("conn-reponame")
 				})
 			}
 
-			ui.Field(c, locales.StorageProvider(), func() {
-				if ui.Select(c.Key("conn-provider"), &curLabel, labels).Changed() {
-					for i, lb := range labels {
-						if lb == curLabel && i < len(availKeys) {
-							f.provider = availKeys[i]
-							break
-						}
+			ui.Field(locales.StorageProvider(), func() {
+				availKeys := func() []string {
+					if modeSegSig.Get() == 1 {
+						return providerKeys[:8]
 					}
+					return providerKeys
 				}
+				ui.SelectNamed(providerSig, availKeys, providerLabel).Key("conn-provider")
 			})
 
-			switch f.provider {
-			case "filesystem":
-				ui.Field(c, locales.RepositoryDirectory(), func() {
-					ui.Row(c).Gap(8).Children(func() {
-						ui.TextInput(c.Key("fs-path"), &f.fsPath).Placeholder("/Volumes/BackupDrive/kopia-repo").Grow(1)
-						if a.desktopRunning {
-							if ui.Button(c, locales.BrowsePicker()).Clicked() {
-								go a.pickDirectoryInto(&f.fsPath)
-							}
-						}
-					})
-				})
-
-			case "s3":
-				ui.Field(c, locales.BucketName(), func() {
-					ui.TextInput(c.Key("s3-bucket"), &f.s3Bucket).Placeholder("my-kopia-backups")
-				})
-				ui.Field(c, locales.Endpoint(), func() {
-					ui.TextInput(c.Key("s3-endpoint"), &f.s3Endpoint).Placeholder("s3.amazonaws.com / <account>.r2.cloudflarestorage.com")
-				})
-				ui.Field(c, locales.Region(), func() {
-					ui.TextInput(c.Key("s3-region"), &f.s3Region).Placeholder("us-east-1 / auto")
-				})
-				ui.Field(c, locales.AccessKeyID(), func() {
-					ui.TextInput(c.Key("s3-ak"), &f.s3AccessKey)
-				})
-				ui.Field(c, locales.SecretAccessKey(), func() {
-					ui.TextInput(c.Key("s3-sk"), &f.s3SecretKey).Password()
-				})
-				ui.Field(c, locales.SessionToken(), func() {
-					ui.TextInput(c.Key("s3-stok"), &f.s3SessionToken).Password().Placeholder(locales.Optional())
-				})
-				ui.Field(c, locales.ObjectPrefix(), func() {
-					ui.TextInput(c.Key("s3-prefix"), &f.s3Prefix).Placeholder(locales.Optional())
-				})
-				ui.Field(c, "", func() {
-					ui.Column(c).Gap(6).Children(func() {
-						ui.Checkbox(c, &f.s3DoNotUseTLS, locales.UseHTTPDisableTLS())
-						ui.Checkbox(c, &f.s3DoNotVerifyTLS, locales.SkipTLSCertificateVerification())
-					})
-				})
-
-			case "b2":
-				ui.Field(c, locales.BucketName(), func() {
-					ui.TextInput(c.Key("b2-bucket"), &f.b2Bucket)
-				})
-				ui.Field(c, locales.KeyID(), func() {
-					ui.TextInput(c.Key("b2-keyid"), &f.b2KeyID)
-				})
-				ui.Field(c, locales.ApplicationKey(), func() {
-					ui.TextInput(c.Key("b2-key"), &f.b2Key).Password()
-				})
-				ui.Field(c, locales.ObjectPrefix(), func() {
-					ui.TextInput(c.Key("b2-prefix"), &f.b2Prefix).Placeholder(locales.Optional())
-				})
-
-			case "sftp":
-				ui.Field(c, locales.Host(), func() {
-					ui.Row(c).Gap(8).Children(func() {
-						ui.TextInput(c.Key("sftp-host"), &f.sftpHost).Placeholder("nas.local").Grow(1)
-						ui.TextInput(c.Key("sftp-port"), &f.sftpPort).Placeholder("22").Width(80)
-					})
-				})
-				ui.Field(c, locales.Username(), func() {
-					ui.TextInput(c.Key("sftp-user"), &f.sftpUsername)
-				})
-				ui.Field(c, locales.RemotePath(), func() {
-					ui.TextInput(c.Key("sftp-path"), &f.sftpPath).Placeholder("/mnt/backups/kopia")
-				})
-				ui.Field(c, "", func() {
-					ui.Checkbox(c, &f.sftpExternalSSH, locales.UseExternalSSHCommandAgentSSHConfig())
-				})
-				if f.sftpExternalSSH {
-					ui.Field(c, locales.SshCommand(), func() {
-						ui.TextInput(c.Key("sftp-ext-cmd"), &f.sftpSSHCommand).Placeholder("ssh")
-					})
-					ui.Field(c, locales.SshArguments(), func() {
-						ui.TextInput(c.Key("sftp-ext-args"), &f.sftpSSHArgs).Placeholder(locales.Optional())
-					})
-				} else {
-					ui.Field(c, locales.Password(), func() {
-						ui.TextInput(c.Key("sftp-pass"), &f.sftpPassword).Password().Placeholder(locales.Optional())
-					})
-					ui.Field(c, locales.SshKeyFile(), func() {
-						ui.Row(c).Gap(8).Children(func() {
-							ui.TextInput(c.Key("sftp-key"), &f.sftpKeyfile).Placeholder("~/.ssh/id_ed25519").Grow(1)
+			ui.DynamicOn(providerSig.Get, func(prov string) {
+				switch prov {
+				case "filesystem":
+					ui.Field(locales.RepositoryDirectory(), func() {
+						ui.Row().Style(style.Gap(8)).Children(func() {
+							fsPathSig := fieldSignal(&f.fsPath)
+							ui.TextInput(fsPathSig).Placeholder("/Volumes/BackupDrive/kopia-repo").Key("fs-path").Style(style.Grow(1))
 							if a.desktopRunning {
-								if ui.Button(c, locales.BrowsePicker()).Clicked() {
-									go a.pickFileInto(&f.sftpKeyfile)
-								}
+								ui.Button(locales.BrowsePicker()).OnClick(func() {
+									go a.pickDirectoryIntoSig(fsPathSig)
+								})
 							}
 						})
 					})
-					ui.Field(c, locales.KnownHostsFile(), func() {
-						ui.Row(c).Gap(8).Children(func() {
-							ui.TextInput(c.Key("sftp-kh"), &f.sftpKnownHosts).Placeholder("~/.ssh/known_hosts").Grow(1)
-							if a.desktopRunning {
-								if ui.Button(c, locales.BrowsePicker()).Clicked() {
-									go a.pickFileInto(&f.sftpKnownHosts)
+
+				case "s3":
+					ui.Field(locales.BucketName(), func() {
+						ui.TextInput(fieldSignal(&f.s3Bucket)).Placeholder("my-kopia-backups").Key("s3-bucket")
+					})
+					ui.Field(locales.Endpoint(), func() {
+						ui.TextInput(fieldSignal(&f.s3Endpoint)).Placeholder("s3.amazonaws.com / <account>.r2.cloudflarestorage.com").Key("s3-endpoint")
+					})
+					ui.Field(locales.Region(), func() {
+						ui.TextInput(fieldSignal(&f.s3Region)).Placeholder("us-east-1 / auto").Key("s3-region")
+					})
+					ui.Field(locales.AccessKeyID(), func() {
+						ui.TextInput(fieldSignal(&f.s3AccessKey)).Key("s3-ak")
+					})
+					ui.Field(locales.SecretAccessKey(), func() {
+						ui.TextInput(fieldSignal(&f.s3SecretKey)).Password(true).Key("s3-sk")
+					})
+					ui.Field(locales.SessionToken(), func() {
+						ui.TextInput(fieldSignal(&f.s3SessionToken)).Password(true).Placeholder(locales.Optional()).Key("s3-stok")
+					})
+					ui.Field(locales.ObjectPrefix(), func() {
+						ui.TextInput(fieldSignal(&f.s3Prefix)).Placeholder(locales.Optional()).Key("s3-prefix")
+					})
+					ui.Field("", func() {
+						ui.Column().Style(style.Gap(6)).Children(func() {
+							ui.Checkbox(fieldSignal(&f.s3DoNotUseTLS), locales.UseHTTPDisableTLS())
+							ui.Checkbox(fieldSignal(&f.s3DoNotVerifyTLS), locales.SkipTLSCertificateVerification())
+						})
+					})
+
+				case "b2":
+					ui.Field(locales.BucketName(), func() {
+						ui.TextInput(fieldSignal(&f.b2Bucket)).Key("b2-bucket")
+					})
+					ui.Field(locales.KeyID(), func() {
+						ui.TextInput(fieldSignal(&f.b2KeyID)).Key("b2-keyid")
+					})
+					ui.Field(locales.ApplicationKey(), func() {
+						ui.TextInput(fieldSignal(&f.b2Key)).Password(true).Key("b2-key")
+					})
+					ui.Field(locales.ObjectPrefix(), func() {
+						ui.TextInput(fieldSignal(&f.b2Prefix)).Placeholder(locales.Optional()).Key("b2-prefix")
+					})
+
+				case "sftp":
+					sftpExtSig := fieldSignal(&f.sftpExternalSSH)
+					ui.Field(locales.Host(), func() {
+						ui.Row().Style(style.Gap(8)).Children(func() {
+							ui.TextInput(fieldSignal(&f.sftpHost)).Placeholder("nas.local").Key("sftp-host").Style(style.Grow(1))
+							ui.TextInput(fieldSignal(&f.sftpPort)).Placeholder("22").Key("sftp-port").Style(style.Width(80))
+						})
+					})
+					ui.Field(locales.Username(), func() {
+						ui.TextInput(fieldSignal(&f.sftpUsername)).Key("sftp-user")
+					})
+					ui.Field(locales.RemotePath(), func() {
+						ui.TextInput(fieldSignal(&f.sftpPath)).Placeholder("/mnt/backups/kopia").Key("sftp-path")
+					})
+					ui.Field("", func() {
+						ui.Checkbox(sftpExtSig, locales.UseExternalSSHCommandAgentSSHConfig())
+					})
+					ui.Show(sftpExtSig, func() {
+						ui.Field(locales.SshCommand(), func() {
+							ui.TextInput(fieldSignal(&f.sftpSSHCommand)).Placeholder("ssh").Key("sftp-ext-cmd")
+						})
+						ui.Field(locales.SshArguments(), func() {
+							ui.TextInput(fieldSignal(&f.sftpSSHArgs)).Placeholder(locales.Optional()).Key("sftp-ext-args")
+						})
+					}, func() {
+						ui.Field(locales.Password(), func() {
+							ui.TextInput(fieldSignal(&f.sftpPassword)).Password(true).Placeholder(locales.Optional()).Key("sftp-pass")
+						})
+						ui.Field(locales.SshKeyFile(), func() {
+							ui.Row().Style(style.Gap(8)).Children(func() {
+								keySig := fieldSignal(&f.sftpKeyfile)
+								ui.TextInput(keySig).Placeholder("~/.ssh/id_ed25519").Key("sftp-key").Style(style.Grow(1))
+								if a.desktopRunning {
+									ui.Button(locales.BrowsePicker()).OnClick(func() {
+										go a.pickFileIntoSig(keySig)
+									})
 								}
+							})
+						})
+						ui.Field(locales.KnownHostsFile(), func() {
+							ui.Row().Style(style.Gap(8)).Children(func() {
+								khSig := fieldSignal(&f.sftpKnownHosts)
+								ui.TextInput(khSig).Placeholder("~/.ssh/known_hosts").Key("sftp-kh").Style(style.Grow(1))
+								if a.desktopRunning {
+									ui.Button(locales.BrowsePicker()).OnClick(func() {
+										go a.pickFileIntoSig(khSig)
+									})
+								}
+							})
+						})
+					})
+
+				case "webdav":
+					ui.Field(locales.ServerURL(), func() {
+						ui.TextInput(fieldSignal(&f.webdavURL)).Placeholder("https://dav.example.com/kopia").Key("dav-url")
+					})
+					ui.Field(locales.Username(), func() {
+						ui.TextInput(fieldSignal(&f.webdavUser)).Key("dav-user")
+					})
+					ui.Field(locales.Password(), func() {
+						ui.TextInput(fieldSignal(&f.webdavPass)).Password(true).Key("dav-pass")
+					})
+
+				case "rclone":
+					ui.Field(locales.RcloneRemotePathRemotePath(), func() {
+						ui.TextInput(fieldSignal(&f.rcloneRemotePath)).Placeholder("gdrive:kopia-backup").Key("rclone-path")
+					})
+					detRclone := a.detectedRclone
+					if detRclone == "" {
+						detRclone = locales.NotDetected()
+					}
+					rclonePlaceholder := config.ExampleRcloneBinaryPath()
+					if a.detectedRclone != "" {
+						rclonePlaceholder = a.detectedRclone
+					}
+					ui.Field(locales.RcloneBinaryPath(), func() {
+						ui.Row().Style(style.Gap(8)).Children(func() {
+							exeSig := fieldSignal(&f.rcloneExe)
+							ui.TextInput(exeSig).Placeholder(rclonePlaceholder).Key("rclone-exe").Style(style.Grow(1))
+							if a.desktopRunning {
+								ui.Button(locales.BrowsePicker()).OnClick(func() {
+									go a.pickFileIntoSig(exeSig)
+								})
+							}
+						})
+					}).Description(locales.AutoDetectBinaryHint(detRclone))
+					ui.Field(locales.RcloneArguments(), func() {
+						ui.TextInput(fieldSignal(&f.rcloneArgs)).Placeholder("--config ~/.config/rclone/rclone.conf").Key("rclone-args")
+					})
+
+				case "gcs":
+					ui.Field(locales.BucketName(), func() {
+						ui.TextInput(fieldSignal(&f.gcsBucket)).Key("gcs-bucket")
+					})
+					ui.Field(locales.ObjectPrefix(), func() {
+						ui.TextInput(fieldSignal(&f.gcsPrefix)).Placeholder(locales.Optional()).Key("gcs-prefix")
+					})
+					ui.Field(locales.ServiceAccountJSONFile(), func() {
+						ui.Row().Style(style.Gap(8)).Children(func() {
+							saSig := fieldSignal(&f.gcsCredentialsFile)
+							ui.TextInput(saSig).Placeholder(locales.Optional()).Key("gcs-sa").Style(style.Grow(1))
+							if a.desktopRunning {
+								ui.Button(locales.BrowsePicker()).OnClick(func() {
+									go a.pickFileIntoSig(saSig)
+								})
 							}
 						})
 					})
-				}
 
-			case "webdav":
-				ui.Field(c, locales.ServerURL(), func() {
-					ui.TextInput(c.Key("dav-url"), &f.webdavURL).Placeholder("https://dav.example.com/kopia")
-				})
-				ui.Field(c, locales.Username(), func() {
-					ui.TextInput(c.Key("dav-user"), &f.webdavUser)
-				})
-				ui.Field(c, locales.Password(), func() {
-					ui.TextInput(c.Key("dav-pass"), &f.webdavPass).Password()
-				})
-
-			case "rclone":
-				ui.Field(c, locales.RcloneRemotePathRemotePath(), func() {
-					ui.TextInput(c.Key("rclone-path"), &f.rcloneRemotePath).Placeholder("gdrive:kopia-backup")
-				})
-				detRclone := a.detectedRclone
-				if detRclone == "" {
-					detRclone = locales.NotDetected()
-				}
-				rclonePlaceholder := config.ExampleRcloneBinaryPath()
-				if a.detectedRclone != "" {
-					rclonePlaceholder = a.detectedRclone
-				}
-				ui.Field(c, locales.RcloneBinaryPath(), func() {
-					ui.Row(c).Gap(8).Children(func() {
-						ui.TextInput(c.Key("rclone-exe"), &f.rcloneExe).Placeholder(rclonePlaceholder).Grow(1)
-						if a.desktopRunning {
-							if ui.Button(c, locales.BrowsePicker()).Clicked() {
-								go a.pickFileInto(&f.rcloneExe)
-							}
-						}
+				case "azureBlob":
+					ui.Field(locales.ContainerName(), func() {
+						ui.TextInput(fieldSignal(&f.azContainer)).Key("az-container")
 					})
-				}).Description(locales.AutoDetectBinaryHint(detRclone))
-				ui.Field(c, locales.RcloneArguments(), func() {
-					ui.TextInput(c.Key("rclone-args"), &f.rcloneArgs).Placeholder("--config ~/.config/rclone/rclone.conf")
-				})
-
-			case "gcs":
-				ui.Field(c, locales.BucketName(), func() {
-					ui.TextInput(c.Key("gcs-bucket"), &f.gcsBucket)
-				})
-				ui.Field(c, locales.ObjectPrefix(), func() {
-					ui.TextInput(c.Key("gcs-prefix"), &f.gcsPrefix).Placeholder(locales.Optional())
-				})
-				ui.Field(c, locales.ServiceAccountJSONFile(), func() {
-					ui.Row(c).Gap(8).Children(func() {
-						ui.TextInput(c.Key("gcs-sa"), &f.gcsCredentialsFile).Placeholder(locales.Optional()).Grow(1)
-						if a.desktopRunning {
-							if ui.Button(c, locales.BrowsePicker()).Clicked() {
-								go a.pickFileInto(&f.gcsCredentialsFile)
-							}
-						}
+					ui.Field(locales.StorageAccount(), func() {
+						ui.TextInput(fieldSignal(&f.azAccount)).Key("az-acct")
 					})
-				})
+					ui.Field(locales.StorageAccessKey(), func() {
+						ui.TextInput(fieldSignal(&f.azKey)).Password(true).Placeholder(locales.Optional()).Key("az-key")
+					})
+					ui.Field(locales.SasToken(), func() {
+						ui.TextInput(fieldSignal(&f.azSASToken)).Password(true).Placeholder(locales.Optional()).Key("az-sas")
+					})
+					ui.Field(locales.StorageDomain(), func() {
+						ui.TextInput(fieldSignal(&f.azDomain)).Placeholder("blob.core.windows.net").Key("az-domain")
+					})
+					ui.Field(locales.ObjectPrefix(), func() {
+						ui.TextInput(fieldSignal(&f.azPrefix)).Placeholder(locales.Optional()).Key("az-prefix")
+					})
 
-			case "azureBlob":
-				ui.Field(c, locales.ContainerName(), func() {
-					ui.TextInput(c.Key("az-container"), &f.azContainer)
-				})
-				ui.Field(c, locales.StorageAccount(), func() {
-					ui.TextInput(c.Key("az-acct"), &f.azAccount)
-				})
-				ui.Field(c, locales.StorageAccessKey(), func() {
-					ui.TextInput(c.Key("az-key"), &f.azKey).Password().Placeholder(locales.Optional())
-				})
-				ui.Field(c, locales.SasToken(), func() {
-					ui.TextInput(c.Key("az-sas"), &f.azSASToken).Password().Placeholder(locales.Optional())
-				})
-				ui.Field(c, locales.StorageDomain(), func() {
-					ui.TextInput(c.Key("az-domain"), &f.azDomain).Placeholder("blob.core.windows.net")
-				})
-				ui.Field(c, locales.ObjectPrefix(), func() {
-					ui.TextInput(c.Key("az-prefix"), &f.azPrefix).Placeholder(locales.Optional())
-				})
+				case "kopia-server":
+					ui.Field(locales.ServerURL(), func() {
+						ui.TextInput(fieldSignal(&f.serverURL)).Placeholder("https://kopia.example.com:51515").Key("ks-url")
+					})
+					ui.Field(locales.TlsCertFingerprintSHA256(), func() {
+						ui.TextInput(fieldSignal(&f.serverFingerprint)).Placeholder("64-hex SHA256").Key("ks-fp")
+					})
 
-			case "kopia-server":
-				ui.Field(c, locales.ServerURL(), func() {
-					ui.TextInput(c.Key("ks-url"), &f.serverURL).Placeholder("https://kopia.example.com:51515")
-				})
-				ui.Field(c, locales.TlsCertFingerprintSHA256(), func() {
-					ui.TextInput(c.Key("ks-fp"), &f.serverFingerprint).Placeholder("64-hex SHA256")
-				})
-
-			case "token":
-				ui.Field(c, locales.PasteKopiaToken(), func() {
-					ui.TextInput(c.Key("ks-token"), &f.token).Password().Placeholder("eyJ...")
-				})
-			}
-
-			if f.provider != "token" {
-				ui.Field(c, locales.RepositoryPassword(), func() {
-					ui.TextInput(c.Key("repo-pass"), &f.password).Password()
-				})
-				if f.modeSeg == 1 {
-					ui.Field(c, locales.ConfirmPassword(), func() {
-						ui.TextInput(c.Key("repo-pass2"), &f.passwordRepeat).Password()
+				case "token":
+					ui.Field(locales.PasteKopiaToken(), func() {
+						ui.TextInput(fieldSignal(&f.token)).Password(true).Placeholder("eyJ...").Key("ks-token")
 					})
 				}
-			}
-
-			ui.Field(c, locales.ClientDescription(), func() {
-				ui.TextInput(c.Key("repo-desc"), &f.description).Placeholder("My Mac")
 			})
 
-			if f.modeSeg == 0 {
-				ui.Field(c, "", func() {
-					ui.Checkbox(c, &f.readOnly, locales.ReadOnlyConnection())
+			ui.Show(func() bool { return providerSig.Get() != "token" }, func() {
+				ui.Field(locales.RepositoryPassword(), func() {
+					ui.TextInput(fieldSignal(&f.password)).Password(true).Key("repo-pass")
 				})
-			}
+				ui.Show(func() bool { return modeSegSig.Get() == 1 }, func() {
+					ui.Field(locales.ConfirmPassword(), func() {
+						ui.TextInput(fieldSignal(&f.passwordRepeat)).Password(true).Key("repo-pass2")
+					})
+				})
+			})
+
+			ui.Field(locales.ClientDescription(), func() {
+				ui.TextInput(fieldSignal(&f.description)).Placeholder("My Mac").Key("repo-desc")
+			})
+
+			ui.Show(func() bool { return modeSegSig.Get() == 0 }, func() {
+				ui.Field("", func() {
+					ui.Checkbox(fieldSignal(&f.readOnly), locales.ReadOnlyConnection())
+				})
+			})
 		})
 
 		// Advanced repository format options in Create mode
-		if f.modeSeg == 1 {
-			ui.Column(c).Gap(10).Children(func() {
-				ui.Checkbox(c, &f.showAdvanced, locales.AdvancedFormatOptions())
-				if f.showAdvanced {
+		ui.Show(func() bool { return modeSegSig.Get() == 1 }, func() {
+			ui.Column().Style(style.Gap(10)).Children(func() {
+				ui.Checkbox(showAdvSig, locales.AdvancedFormatOptions())
+				ui.Show(showAdvSig, func() {
 					encChoices := algorithmNames(algosField(algos, "enc"), "AES256-GCM-HMAC-SHA256", "CHACHA20-POLY1305-HMAC-SHA256")
 					hashChoices := algorithmNames(algosField(algos, "hash"), "BLAKE2B-256-128", "BLAKE3-256-128", "HMAC-SHA256-128")
 					splitChoices := algorithmNames(algosField(algos, "split"), "DYNAMIC-4M-BUZHASH", "FIXED-4M")
 					eccDisabledLabel := locales.DisabledDefault()
-					eccChoices := append([]string{eccDisabledLabel}, algorithmNames(algosField(algos, "ecc"), "REED-SOLOMON-CRC32")...)
+					eccKeys := append([]string{""}, algorithmNames(algosField(algos, "ecc"), "REED-SOLOMON-CRC32")...)
 
 					if f.encryption == "" && len(encChoices) > 0 {
 						if algos != nil && algos.DefaultEncryption != "" {
@@ -609,42 +639,39 @@ func (a *App) renderConnectFormFields(c *ui.Context, algos *kopia.SupportedAlgor
 						}
 					}
 
-					curECC := f.ecc
-					if curECC == "" {
-						curECC = eccDisabledLabel
-					}
-
-					ui.Column(c).Padding(14).Radius(8).Background(p.subtleBg).Border(1, p.borderSoft).Children(func() {
-						ui.Form(c, func() {
-							ui.Field(c, locales.EncryptionAlgorithm(), func() {
-								ui.Select(c.Key("adv-enc"), &f.encryption, encChoices)
+					eccSig := fieldSignal(&f.ecc)
+					ui.Column().Style(style.Padding(14), style.Radius(8), style.Background(p.subtleBg), style.BorderWidth(1), style.BorderColor(p.borderSoft)).Children(func() {
+						ui.Form(func() {
+							ui.Field(locales.EncryptionAlgorithm(), func() {
+								ui.Select(fieldSignal(&f.encryption), encChoices).Key("adv-enc")
 							})
-							ui.Field(c, locales.HashAlgorithm(), func() {
-								ui.Select(c.Key("adv-hash"), &f.hash, hashChoices)
+							ui.Field(locales.HashAlgorithm(), func() {
+								ui.Select(fieldSignal(&f.hash), hashChoices).Key("adv-hash")
 							})
-							ui.Field(c, locales.ContentSplitter(), func() {
-								ui.Select(c.Key("adv-split"), &f.splitter, splitChoices)
+							ui.Field(locales.ContentSplitter(), func() {
+								ui.Select(fieldSignal(&f.splitter), splitChoices).Key("adv-split")
 							})
-							ui.Field(c, locales.ReedSolomonECC(), func() {
-								if ui.Select(c.Key("adv-ecc"), &curECC, eccChoices).Changed() {
-									if curECC == eccDisabledLabel {
-										f.ecc = ""
-									} else {
-										f.ecc = curECC
+							ui.Field(locales.ReedSolomonECC(), func() {
+								ui.SelectNamed(eccSig, eccKeys, func(v string) string {
+									if v == "" {
+										return eccDisabledLabel
 									}
-								}
+									return v
+								}).Key("adv-ecc")
 							})
-							if f.ecc != "" {
-								ui.Field(c, locales.EccOverheadPercent(), func() {
-									ui.NumberInput(c.Key("adv-ecc-pct"), &f.eccPercent, 0, 20, 1).Width(140)
+							ui.Show(func() bool { return eccSig.Get() != "" }, func() {
+								ui.Field(locales.EccOverheadPercent(), func() {
+									ui.NumberInput(fieldSignal(&f.eccPercent), 0, 20, 1).Key("adv-ecc-pct").Style(style.Width(140))
 								})
-							}
+							})
 						})
 					})
-				}
+				})
 			})
-		}
+		})
 	})
+
+	return modeSegSig
 }
 
 func (f *connectFormState) clearSecrets() {
@@ -660,20 +687,26 @@ func (f *connectFormState) clearSecrets() {
 	f.azSASToken = ""
 }
 
-func (a *App) renderConnectFormActions(c *ui.Context, insideModal bool) {
+func (a *App) renderConnectFormActions(insideModal bool, modeSegSig *ui.Signal[int]) {
 	f := &a.connectForm
-	ui.Row(c).Gap(8).Justify(ui.End).Shrink(0).Children(func() {
+	isBusy := func() bool {
+		a.connectRevSig.Get()
+		return f.connecting
+	}
+	ui.Row().Style(style.Gap(8), style.Justify(style.End), style.NoShrink(true)).Children(func() {
 		if insideModal {
-			if ui.Button(c, locales.Cancel()).Disabled(f.connecting).Clicked() {
+			ui.Button(locales.Cancel()).Disabled(isBusy).OnClick(func() {
 				f.clearSecrets()
 				a.connectModalOpen = false
+				a.connectModalOpenSig.Set(false)
+			})
+		}
+		ui.PrimaryButton(func() string {
+			if modeSegSig != nil && modeSegSig.Get() == 1 {
+				return locales.InitializeConnect()
 			}
-		}
-		submitLabel := locales.ConnectRepository()
-		if f.modeSeg == 1 {
-			submitLabel = locales.InitializeConnect()
-		}
-		ui.PrimaryButton(c, submitLabel).Disabled(f.connecting).OnClick(func() {
+			return locales.ConnectRepository()
+		}).Disabled(isBusy).OnClick(func() {
 			a.submitConnectOrCreate()
 		})
 	})
@@ -712,29 +745,6 @@ func algorithmNames(list []kopia.AlgorithmInfo, fallbacks ...string) []string {
 		return fallbacks
 	}
 	return out
-}
-
-func (a *App) pickDirectoryInto(dst *string) {
-	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-		Parent:    a.window,
-		Directory: true,
-	})
-	if err == nil && len(paths) > 0 {
-		a.uiUpdate(func() {
-			*dst = paths[0]
-		})
-	}
-}
-
-func (a *App) pickFileInto(dst *string) {
-	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-		Parent: a.window,
-	})
-	if err == nil && len(paths) > 0 {
-		a.uiUpdate(func() {
-			*dst = paths[0]
-		})
-	}
 }
 
 // splitCommandArgs splits shell-style CLI arguments (supporting single/double quotes) and expands ~/ paths.
@@ -797,21 +807,25 @@ func (a *App) submitConnectOrCreate() {
 	f := a.connectForm
 	if f.provider != "token" && strings.TrimSpace(f.password) == "" {
 		a.connectForm.errMsg = locales.PasswordIsRequired()
+		bumpSig(a.connectRevSig)
 		return
 	}
 	if f.modeSeg == 1 && f.password != f.passwordRepeat {
 		a.connectForm.errMsg = locales.PasswordsDoNotMatch()
+		bumpSig(a.connectRevSig)
 		return
 	}
 
 	connReq, err := buildConnectRequest(f, a.detectedRclone)
 	if err != nil {
 		a.connectForm.errMsg = err.Error()
+		bumpSig(a.connectRevSig)
 		return
 	}
 
 	a.connectForm.errMsg = ""
 	a.connectForm.connecting = true
+	bumpSig(a.connectRevSig)
 
 	targetRepoID := a.settings.ActiveRepoID
 	createProfile := a.connectAsNewRepo
@@ -856,6 +870,7 @@ func (a *App) submitConnectOrCreate() {
 		if a.manager == nil {
 			a.uiUpdate(func() {
 				a.connectForm.connecting = false
+				bumpSig(a.connectRevSig)
 			})
 			return
 		}
@@ -864,6 +879,7 @@ func (a *App) submitConnectOrCreate() {
 			a.uiUpdate(func() {
 				a.connectForm.connecting = false
 				a.connectForm.errMsg = err.Error()
+				bumpSig(a.connectRevSig)
 			})
 			return
 		}
@@ -880,6 +896,7 @@ func (a *App) submitConnectOrCreate() {
 			a.uiUpdate(func() {
 				a.connectForm.connecting = false
 				a.connectForm.errMsg = err.Error()
+				bumpSig(a.connectRevSig)
 			})
 			return
 		}
@@ -890,15 +907,17 @@ func (a *App) submitConnectOrCreate() {
 			a.connectForm.pendingCreatedRepoID = ""
 			a.connectForm.clearSecrets()
 			a.connectModalOpen = false
+			a.connectModalOpenSig.Set(false)
+			bumpSig(a.connectRevSig)
 			a.settings.Repositories = config.DiscoverProfiles(a.settings.Repositories, a.settings.EffectiveConfigDir())
 			_ = config.Save(a.userDataDir, a.settings)
 			if a.manager != nil {
 				a.manager.SyncProfiles(a.settings.Repositories)
 			}
 			if isCreate {
-				a.pendingToast = locales.RepositoryCreatedAndConnected()
+				a.toast(locales.RepositoryCreatedAndConnected(), false)
 			} else {
-				a.pendingToast = locales.RepositoryConnected()
+				a.toast(locales.RepositoryConnected(), false)
 			}
 		})
 	}()

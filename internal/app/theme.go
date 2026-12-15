@@ -1,10 +1,10 @@
 // @scope.file app.theme
-// @hash sha256:5167155d01845017
-// @implements spec.desktop_ui sha256:67347d72ce79be0a
-// @ref default github.com/egoist/mygo/ui@0.9.1
+// @hash sha256:baa143a3d5228a1c
+// @implements spec.desktop_ui sha256:3041bbdcf0b5a494
+// @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
 // @ref default config.store sha256:b49642aa028d360a
 // @ref default kopia.types sha256:06dd81559d688041
-// Light/Dark color palettes, DPI-adaptive zoom calculation, and shared immediate-mode UI card/pill helpers.
+// Light/Dark color palettes, DPI-adaptive zoom calculation, and shared reactive UI card/pill helpers.
 
 package app
 
@@ -13,6 +13,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mygopia/internal/config"
@@ -31,8 +32,9 @@ const (
 // both sidebar title ("Mygopia") and main toolbar stay pixel-centered on the
 // native window controls (macOS traffic lights / Windows & Linux caption buttons)
 // across all UI scale & zoom levels.
-func topBarHeight(c *ui.Context) float32 {
-	bar := c.TitleBar()
+func topBarHeight() float32 {
+	c := ui.Current()
+	bar := c.TitleBar().Get()
 	z := c.Zoom()
 	if z <= 0 {
 		z = 1
@@ -80,103 +82,103 @@ func ComputeEffectiveZoom(uiScale string, displayDIPWidth, displayDIPHeight int,
 
 // palette provides semantic surface tokens on top of ui.Theme for calm visual hierarchy.
 type palette struct {
-	canvas      ui.Color
-	sidebarBg   ui.Color
-	cardBg      ui.Color
-	subtleBg    ui.Color
-	border      ui.Color
-	borderSoft  ui.Color
-	text        ui.Color
-	muted       ui.Color
-	accent      ui.Color
-	accentSoft  ui.Color
-	successSoft ui.Color
-	warningSoft ui.Color
-	dangerSoft  ui.Color
+	canvas      style.Color
+	sidebarBg   style.Color
+	cardBg      style.Color
+	subtleBg    style.Color
+	border      style.Color
+	borderSoft  style.Color
+	text        style.Color
+	muted       style.Color
+	accent      style.Color
+	accentSoft  style.Color
+	successSoft style.Color
+	warningSoft style.Color
+	dangerSoft  style.Color
 }
 
 // AccentOption defines a selectable theme accent preset across Light & Dark modes.
 type AccentOption struct {
 	Key          string
 	Label        func() string
-	LightAccent  ui.Color
-	LightHover   ui.Color
-	LightPressed ui.Color
-	DarkAccent   ui.Color
-	DarkHover    ui.Color
-	DarkPressed  ui.Color
+	LightAccent  style.Color
+	LightHover   style.Color
+	LightPressed style.Color
+	DarkAccent   style.Color
+	DarkHover    style.Color
+	DarkPressed  style.Color
 }
 
 var accentOptions = []AccentOption{
 	{
 		Key:          config.AccentBlue,
 		Label:        locales.ColorBlue,
-		LightAccent:  ui.Hex("#2563eb"),
-		LightHover:   ui.Hex("#1d4ed8"),
-		LightPressed: ui.Hex("#1e40af"),
-		DarkAccent:   ui.Hex("#3b82f6"),
-		DarkHover:    ui.Hex("#60a5fa"),
-		DarkPressed:  ui.Hex("#2563eb"),
+		LightAccent:  style.Hex("#2563eb"),
+		LightHover:   style.Hex("#1d4ed8"),
+		LightPressed: style.Hex("#1e40af"),
+		DarkAccent:   style.Hex("#3b82f6"),
+		DarkHover:    style.Hex("#60a5fa"),
+		DarkPressed:  style.Hex("#2563eb"),
 	},
 	{
 		Key:          config.AccentIndigo,
 		Label:        locales.ColorIndigo,
-		LightAccent:  ui.Hex("#4f46e5"),
-		LightHover:   ui.Hex("#4338ca"),
-		LightPressed: ui.Hex("#3730a3"),
-		DarkAccent:   ui.Hex("#6366f1"),
-		DarkHover:    ui.Hex("#818cf8"),
-		DarkPressed:  ui.Hex("#4f46e5"),
+		LightAccent:  style.Hex("#4f46e5"),
+		LightHover:   style.Hex("#4338ca"),
+		LightPressed: style.Hex("#3730a3"),
+		DarkAccent:   style.Hex("#6366f1"),
+		DarkHover:    style.Hex("#818cf8"),
+		DarkPressed:  style.Hex("#4f46e5"),
 	},
 	{
 		Key:          config.AccentViolet,
 		Label:        locales.ColorViolet,
-		LightAccent:  ui.Hex("#7c3aed"),
-		LightHover:   ui.Hex("#6d28d9"),
-		LightPressed: ui.Hex("#5b21b6"),
-		DarkAccent:   ui.Hex("#8b5cf6"),
-		DarkHover:    ui.Hex("#a78bfa"),
-		DarkPressed:  ui.Hex("#7c3aed"),
+		LightAccent:  style.Hex("#7c3aed"),
+		LightHover:   style.Hex("#6d28d9"),
+		LightPressed: style.Hex("#5b21b6"),
+		DarkAccent:   style.Hex("#8b5cf6"),
+		DarkHover:    style.Hex("#a78bfa"),
+		DarkPressed:  style.Hex("#7c3aed"),
 	},
 	{
 		Key:          config.AccentTeal,
 		Label:        locales.ColorTeal,
-		LightAccent:  ui.Hex("#0d9488"),
-		LightHover:   ui.Hex("#0f766e"),
-		LightPressed: ui.Hex("#115e59"),
-		DarkAccent:   ui.Hex("#14b8a6"),
-		DarkHover:    ui.Hex("#2dd4bf"),
-		DarkPressed:  ui.Hex("#0d9488"),
+		LightAccent:  style.Hex("#0d9488"),
+		LightHover:   style.Hex("#0f766e"),
+		LightPressed: style.Hex("#115e59"),
+		DarkAccent:   style.Hex("#14b8a6"),
+		DarkHover:    style.Hex("#2dd4bf"),
+		DarkPressed:  style.Hex("#0d9488"),
 	},
 	{
 		Key:          config.AccentEmerald,
 		Label:        locales.ColorGreen,
-		LightAccent:  ui.Hex("#16a34a"),
-		LightHover:   ui.Hex("#15803d"),
-		LightPressed: ui.Hex("#166534"),
-		DarkAccent:   ui.Hex("#10b981"),
-		DarkHover:    ui.Hex("#34d399"),
-		DarkPressed:  ui.Hex("#059669"),
+		LightAccent:  style.Hex("#16a34a"),
+		LightHover:   style.Hex("#15803d"),
+		LightPressed: style.Hex("#166534"),
+		DarkAccent:   style.Hex("#10b981"),
+		DarkHover:    style.Hex("#34d399"),
+		DarkPressed:  style.Hex("#059669"),
 	},
 	{
 		Key:          config.AccentOrange,
 		Label:        locales.ColorOrange,
-		LightAccent:  ui.Hex("#ea580c"),
-		LightHover:   ui.Hex("#c2410c"),
-		LightPressed: ui.Hex("#9a3412"),
-		DarkAccent:   ui.Hex("#f97316"),
-		DarkHover:    ui.Hex("#fb923c"),
-		DarkPressed:  ui.Hex("#ea580c"),
+		LightAccent:  style.Hex("#ea580c"),
+		LightHover:   style.Hex("#c2410c"),
+		LightPressed: style.Hex("#9a3412"),
+		DarkAccent:   style.Hex("#f97316"),
+		DarkHover:    style.Hex("#fb923c"),
+		DarkPressed:  style.Hex("#ea580c"),
 	},
 	{
 		Key:          config.AccentRose,
 		Label:        locales.ColorRose,
-		LightAccent:  ui.Hex("#e11d48"),
-		LightHover:   ui.Hex("#be123c"),
-		LightPressed: ui.Hex("#9f1239"),
-		DarkAccent:   ui.Hex("#f43f5e"),
-		DarkHover:    ui.Hex("#fb7185"),
-		DarkPressed:  ui.Hex("#e11d48"),
+		LightAccent:  style.Hex("#e11d48"),
+		LightHover:   style.Hex("#be123c"),
+		LightPressed: style.Hex("#9f1239"),
+		DarkAccent:   style.Hex("#f43f5e"),
+		DarkHover:    style.Hex("#fb7185"),
+		DarkPressed:  style.Hex("#e11d48"),
 	},
 }
 
@@ -195,22 +197,22 @@ func buildAppTheme(dark bool, accentKey string) *ui.Theme {
 	if dark {
 		t := ui.DarkTheme()
 		t.Dark = true
-		t.Background = ui.Hex("#141416")
-		t.Surface = ui.Hex("#1d1d20")
-		t.SurfaceHover = ui.Hex("#26262a")
-		t.SurfacePressed = ui.Hex("#2e2e33")
-		t.Border = ui.RGBA(255, 255, 255, 0.09)
-		t.Text = ui.Hex("#ededef")
-		t.TextMuted = ui.Hex("#8e8e96")
+		t.Background = style.Hex("#141416")
+		t.Surface = style.Hex("#1d1d20")
+		t.SurfaceHover = style.Hex("#26262a")
+		t.SurfacePressed = style.Hex("#2e2e33")
+		t.Border = style.RGBA(255, 255, 255, 0.09)
+		t.Text = style.Hex("#ededef")
+		t.TextMuted = style.Hex("#8e8e96")
 		t.Accent = acc.DarkAccent
 		t.AccentHover = acc.DarkHover
 		t.AccentPressed = acc.DarkPressed
-		t.AccentText = ui.Hex("#ffffff")
-		t.Selection = ui.RGBA(acc.DarkAccent.R, acc.DarkAccent.G, acc.DarkAccent.B, 0.38)
-		t.Focus = ui.RGBA(acc.DarkHover.R, acc.DarkHover.G, acc.DarkHover.B, 0.58)
-		t.Success = ui.Hex("#22c55e")
-		t.Warning = ui.Hex("#f59e0b")
-		t.Danger = ui.Hex("#ef4444")
+		t.AccentText = style.Hex("#ffffff")
+		t.Selection = style.RGBA(acc.DarkAccent.R, acc.DarkAccent.G, acc.DarkAccent.B, 0.38)
+		t.Focus = style.RGBA(acc.DarkHover.R, acc.DarkHover.G, acc.DarkHover.B, 0.58)
+		t.Success = style.Hex("#22c55e")
+		t.Warning = style.Hex("#f59e0b")
+		t.Danger = style.Hex("#ef4444")
 		t.Radius = 7
 		t.Spacing = 4
 		t.FontSize = 13
@@ -218,146 +220,96 @@ func buildAppTheme(dark bool, accentKey string) *ui.Theme {
 	}
 	t := ui.LightTheme()
 	t.Dark = false
-	t.Background = ui.Hex("#f7f7f5")
-	t.Surface = ui.Hex("#eeeeeb")
-	t.SurfaceHover = ui.Hex("#e5e5e1")
-	t.SurfacePressed = ui.Hex("#dcdcd7")
-	t.Border = ui.RGBA(24, 24, 27, 0.10)
-	t.Text = ui.Hex("#18181b")
-	t.TextMuted = ui.Hex("#6e6e77")
+	t.Background = style.Hex("#f7f7f5")
+	t.Surface = style.Hex("#eeeeeb")
+	t.SurfaceHover = style.Hex("#e5e5e1")
+	t.SurfacePressed = style.Hex("#dcdcd7")
+	t.Border = style.RGBA(24, 24, 27, 0.10)
+	t.Text = style.Hex("#18181b")
+	t.TextMuted = style.Hex("#6e6e77")
 	t.Accent = acc.LightAccent
 	t.AccentHover = acc.LightHover
 	t.AccentPressed = acc.LightPressed
-	t.AccentText = ui.Hex("#ffffff")
-	t.Selection = ui.RGBA(acc.LightAccent.R, acc.LightAccent.G, acc.LightAccent.B, 0.24)
-	t.Focus = ui.RGBA(acc.LightAccent.R, acc.LightAccent.G, acc.LightAccent.B, 0.52)
-	t.Success = ui.Hex("#16a34a")
-	t.Warning = ui.Hex("#d97706")
-	t.Danger = ui.Hex("#dc2626")
+	t.AccentText = style.Hex("#ffffff")
+	t.Selection = style.RGBA(acc.LightAccent.R, acc.LightAccent.G, acc.LightAccent.B, 0.24)
+	t.Focus = style.RGBA(acc.LightAccent.R, acc.LightAccent.G, acc.LightAccent.B, 0.52)
+	t.Success = style.Hex("#16a34a")
+	t.Warning = style.Hex("#d97706")
+	t.Danger = style.Hex("#dc2626")
 	t.Radius = 7
 	t.Spacing = 4
 	t.FontSize = 13
 	return t
 }
 
-func paletteOf(c *ui.Context) palette {
-	t := c.Theme()
-	if t.Dark {
-		return palette{
-			canvas:      ui.Hex("#141416"),
-			sidebarBg:   ui.Hex("#18181b"),
-			cardBg:      ui.Hex("#1b1b1f"),
-			subtleBg:    ui.Hex("#222227"),
-			border:      ui.RGBA(255, 255, 255, 0.09),
-			borderSoft:  ui.RGBA(255, 255, 255, 0.05),
-			text:        t.Text,
-			muted:       t.TextMuted,
-			accent:      t.Accent,
-			accentSoft:  ui.RGBA(t.Accent.R, t.Accent.G, t.Accent.B, 0.16),
-			successSoft: ui.RGBA(34, 197, 94, 0.15),
-			warningSoft: ui.RGBA(245, 158, 11, 0.16),
-			dangerSoft:  ui.RGBA(239, 68, 68, 0.16),
-		}
-	}
-	return palette{
-		canvas:      ui.Hex("#f7f7f5"),
-		sidebarBg:   ui.Hex("#f1f1ee"),
-		cardBg:      ui.Hex("#ffffff"),
-		subtleBg:    ui.Hex("#f2f2ef"),
-		border:      ui.RGBA(24, 24, 27, 0.09),
-		borderSoft:  ui.RGBA(24, 24, 27, 0.05),
-		text:        t.Text,
-		muted:       t.TextMuted,
-		accent:      t.Accent,
-		accentSoft:  ui.RGBA(t.Accent.R, t.Accent.G, t.Accent.B, 0.11),
-		successSoft: ui.RGBA(22, 163, 74, 0.11),
-		warningSoft: ui.RGBA(217, 119, 6, 0.12),
-		dangerSoft:  ui.RGBA(220, 38, 38, 0.11),
-	}
+var appPalette = palette{
+	canvas:      style.LightDark(style.Hex("#f7f7f5"), style.Hex("#141416")),
+	sidebarBg:   style.LightDark(style.Hex("#f1f1ee"), style.Hex("#18181b")),
+	cardBg:      style.LightDark(style.Hex("#ffffff"), style.Hex("#1b1b1f")),
+	subtleBg:    style.LightDark(style.Hex("#f2f2ef"), style.Hex("#222227")),
+	border:      style.LightDark(style.RGBA(24, 24, 27, 0.09), style.RGBA(255, 255, 255, 0.09)),
+	borderSoft:  style.LightDark(style.RGBA(24, 24, 27, 0.05), style.RGBA(255, 255, 255, 0.05)),
+	text:        style.Palette.Text,
+	muted:       style.Palette.TextMuted,
+	accent:      style.Palette.Accent,
+	accentSoft:  style.Palette.Accent.Alpha(0.14),
+	successSoft: style.LightDark(style.RGBA(22, 163, 74, 0.11), style.RGBA(34, 197, 94, 0.15)),
+	warningSoft: style.LightDark(style.RGBA(217, 119, 6, 0.12), style.RGBA(245, 158, 11, 0.16)),
+	dangerSoft:  style.LightDark(style.RGBA(220, 38, 38, 0.11), style.RGBA(239, 68, 68, 0.16)),
+}
+
+func paletteOf() palette {
+	return appPalette
 }
 
 // card renders a calm bordered surface container.
-func card(c *ui.Context, fn func()) ui.Element {
-	p := paletteOf(c)
-	return ui.Column(c).
-		Padding(16).
-		Gap(12).
-		Radius(9).
-		Background(p.cardBg).
-		Border(1, p.border).
+func card(fn func()) ui.Element {
+	p := paletteOf()
+	return ui.Column().
+		Style(style.Padding(16), style.Gap(12), style.Radius(9), style.Background(p.cardBg), style.BorderWidth(1), style.BorderColor(p.border)).
 		Children(fn)
 }
 
 // metricCard renders a compact summary stat tile with uniform vertical rhythm.
-func metricCard(c *ui.Context, label, value, sub string) {
-	p := paletteOf(c)
+func metricCard(label, value, sub string) {
+	p := paletteOf()
 	if sub == "" {
 		sub = "\u00a0"
 	}
-	ui.Column(c).
-		Grow(1).
-		Basis(0).
-		MinWidth(150).
-		Padding(12, 14).
-		Gap(4).
-		Radius(8).
-		Background(p.cardBg).
-		Border(1, p.border).
+	ui.Column().
+		Style(style.Grow(1), style.Basis(0), style.MinWidth(150), style.Padding(12, 14), style.Gap(4), style.Radius(8), style.Background(p.cardBg), style.BorderWidth(1), style.BorderColor(p.border)).
 		Children(func() {
-			ui.Text(c, label).FontSize(11.5).TextColor(p.muted).SingleLine()
-			ui.Text(c, value).FontSize(16).FontWeight(600).FontFeatures("tnum").SingleLine()
-			ui.Text(c, sub).FontSize(11.5).TextColor(p.muted).SingleLine()
+			ui.Text(label).Style(style.FontSize(11.5), style.TextColor(p.muted), style.SingleLine(true))
+			ui.Text(value).Style(style.FontSize(16), style.FontWeight(600), style.FontFeatures("tnum"), style.SingleLine(true))
+			ui.Text(sub).Style(style.FontSize(11.5), style.TextColor(p.muted), style.SingleLine(true))
 		})
 }
 
 // compactButton renders a secondary compact button with balanced CJK/Latin breathing room.
-func compactButton(c *ui.Context, label string) ui.Element {
-	return ui.Button(c, label).Padding(5, 12).Radius(6).FontSize(11.5)
+func compactButton(label string) ui.Element {
+	return ui.Button(label).Style(style.Padding(5, 12), style.Radius(6), style.FontSize(11.5))
 }
 
-// compactPrimaryButton renders an accented compact button with balanced CJK/Latin breathing room.
-func compactPrimaryButton(c *ui.Context, label string) ui.Element {
-	return ui.PrimaryButton(c, label).Padding(5, 12).Radius(6).FontSize(11.5)
-}
-
-func renderDirectionalTooltip(c *ui.Context, anchor ui.Element, text string, at, self ui.Anchor, mt, ml float32) ui.Element {
-	if text == "" {
-		return anchor
-	}
-	anchor.Description(text)
-	t := c.Theme()
-	fill, fg := t.Inverse, t.InverseText
-	if fill == ui.Transparent {
-		fill = t.Text
-	}
-	if fg == ui.Transparent {
-		fg = t.Background
-	}
-	ui.TooltipBase(c, anchor, func(tip ui.Element) {
-		tip.MaxWidth(320).
-			Padding(5, 8).
-			Radius(5).
-			Background(fill).
-			TextColor(fg).
-			FontSize(t.FontSize-1).
-			Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.2)).
-			Children(func() {
-				ui.Text(c, text)
-			}).
-			AttachTo(anchor, at, self).
-			Margin(mt, 0, 0, ml)
-	})
-	return anchor
+// compactPrimaryButton renders an accented compact button with balanced CJK/Latin breathing room
+// and matching height to compactButton (which carries a 1px theme border).
+func compactPrimaryButton(label string) ui.Element {
+	return ui.PrimaryButton(label).Style(style.Padding(5, 12), style.Radius(6), style.FontSize(11.5), style.BorderWidth(1), style.BorderColor(style.Transparent))
 }
 
 // tooltipBelow attaches a hover/focus tooltip below anchor so top-bar / sidebar-header controls never overlap macOS traffic lights.
-func tooltipBelow(c *ui.Context, anchor ui.Element, text string) ui.Element {
-	return renderDirectionalTooltip(c, anchor, text, ui.AnchorBottom, ui.AnchorTop, 6, 0)
+func tooltipBelow(anchor ui.Element, text string) ui.Element {
+	if text == "" {
+		return anchor
+	}
+	return anchor.Tooltip(text).TooltipPlacement(ui.Placement{Side: ui.SideBottom, Offset: 6})
 }
 
 // tooltipRight attaches a hover/focus tooltip to the right of collapsed rail icons so tooltips never overlap traffic lights or neighboring icons.
-func tooltipRight(c *ui.Context, anchor ui.Element, text string) ui.Element {
-	return renderDirectionalTooltip(c, anchor, text, ui.AnchorEnd, ui.AnchorStart, 0, 6)
+func tooltipRight(anchor ui.Element, text string) ui.Element {
+	if text == "" {
+		return anchor
+	}
+	return anchor.Tooltip(text).TooltipPlacement(ui.Placement{Side: ui.SideRight, Offset: 6})
 }
 
 // sourceSelectOptions builds parallel canonical keys (Source.String()) and clean human-readable
@@ -398,54 +350,76 @@ func sourceSelectOptions(sources []*kopia.SourceStatus, st kopia.RepoSnapshotSta
 }
 
 // statusPill renders a restrained semantic pill badge.
-func statusPill(c *ui.Context, text string, fg, bg ui.Color) ui.Element {
-	return ui.Row(c).
-		AlignItems(ui.Center).
-		Padding(3, 9).
-		Radius(999).
-		Background(bg).
-		Shrink(0).
+func statusPill(text string, fg, bg style.Color) ui.Element {
+	return ui.Row().
+		Style(style.Align(style.Center), style.Padding(3, 9), style.Radius(999), style.Background(bg), style.NoShrink(true)).
 		Children(func() {
-			ui.Text(c, text).FontSize(11).FontWeight(500).TextColor(fg).SingleLine()
+			ui.Text(text).Style(style.FontSize(11), style.FontWeight(500), style.TextColor(fg), style.SingleLine(true))
 		})
 }
 
 // tableStatusPill adapts badge contrast automatically when rendered inside a selected row.
-func tableStatusPill(c *ui.Context, selected bool, text string, fg, bg ui.Color) ui.Element {
+func tableStatusPill(selected bool, text string, fg, bg style.Color) ui.Element {
 	if selected {
-		return statusPill(c, text, ui.Hex("#ffffff"), ui.RGBA(255, 255, 255, 0.22))
+		return statusPill(text, style.Hex("#ffffff"), style.RGBA(255, 255, 255, 0.22))
 	}
-	return statusPill(c, text, fg, bg)
+	return statusPill(text, fg, bg)
+}
+
+// tableStatusPillDyn renders a reactive table status pill whose contrast tracks row selection without remounting.
+func tableStatusPillDyn(selected func() bool, text string, fg, bg style.Color) ui.Element {
+	return ui.Row().
+		Style(
+			style.Align(style.Center),
+			style.Padding(3, 9),
+			style.Radius(999),
+			style.Background(func() style.Color {
+				if selected() {
+					return style.RGBA(255, 255, 255, 0.22)
+				}
+				return bg
+			}),
+			style.NoShrink(true),
+		).
+		Children(func() {
+			ui.Text(text).Style(
+				style.FontSize(11),
+				style.FontWeight(500),
+				style.TextColor(func() style.Color {
+					if selected() {
+						return style.Hex("#ffffff")
+					}
+					return fg
+				}),
+				style.SingleLine(true),
+			)
+		})
 }
 
 // tableRowColors returns high-contrast foreground tokens for selected vs unselected table/list rows.
-func tableRowColors(c *ui.Context, selected bool) (primary, secondary, iconAccent ui.Color) {
+func tableRowColors(selected bool) (primary, secondary, iconAccent style.Color) {
 	if selected {
-		return c.Theme().AccentText, ui.RGBA(255, 255, 255, 0.84), c.Theme().AccentText
+		return style.Palette.AccentText, style.RGBA(255, 255, 255, 0.84), style.Palette.AccentText
 	}
-	p := paletteOf(c)
+	p := paletteOf()
 	return p.text, p.muted, p.accent
 }
 
 // emptyState renders a centered calm empty state message with optional primary action.
-func emptyState(c *ui.Context, icon *ui.SVG, title, subtitle, actionLabel string, onAction func()) {
-	p := paletteOf(c)
-	ui.Column(c).
-		Grow(1).
-		AlignItems(ui.Center).
-		Justify(ui.Center).
-		Padding(32).
-		Gap(10).
+func emptyState(icon *ui.SVG, title, subtitle, actionLabel string, onAction func()) {
+	p := paletteOf()
+	ui.Column().
+		Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(32), style.Gap(10)).
 		Children(func() {
 			if icon != nil {
-				ui.Icon(c, icon).FontSize(28).TextColor(p.muted)
+				ui.Icon(icon).Style(style.FontSize(28), style.TextColor(p.muted))
 			}
-			ui.Text(c, title).FontSize(15).FontWeight(600)
+			ui.Text(title).Style(style.FontSize(15), style.FontWeight(600))
 			if subtitle != "" {
-				ui.Text(c, subtitle).FontSize(12.5).TextColor(p.muted).MaxWidth(420).TextAlign(ui.Center)
+				ui.Text(subtitle).Style(style.FontSize(12.5), style.TextColor(p.muted), style.MaxWidth(420), style.TextAlign(style.Center))
 			}
 			if actionLabel != "" && onAction != nil {
-				ui.PrimaryButton(c, actionLabel).Margin(6, 0, 0, 0).OnClick(onAction)
+				ui.PrimaryButton(actionLabel).Style(style.Margin(6, 0, 0, 0)).OnClick(onAction)
 			}
 		})
 }

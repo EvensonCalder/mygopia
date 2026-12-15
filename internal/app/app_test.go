@@ -27,6 +27,19 @@ import (
 
 var screenshotOutDir = flag.String("screenshots", "", "optional directory to write rendered UI PNG screenshots")
 
+func assertReactiveClean(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	if got := tt.Untracked(); len(got) > 0 {
+		t.Fatalf("unexpected untracked signal reads:\n%s", strings.Join(got, "\n"))
+	}
+	if got := tt.StaticEffects(); len(got) > 0 {
+		t.Fatalf("unexpected static effects (reading no signals):\n%s", strings.Join(got, "\n"))
+	}
+	if got := tt.OwnedWrites(); len(got) > 0 {
+		t.Fatalf("unexpected owned signal writes during view/binding:\n%s", strings.Join(got, "\n"))
+	}
+}
+
 func saveTestPNG(t *testing.T, name string, tt *ui.Tester) {
 	t.Helper()
 	img := tt.Image()
@@ -524,7 +537,7 @@ func TestHeadlessThemeAndLocalization(t *testing.T) {
 	if !okSel {
 		t.Fatalf("expected Display Language RolePopUpButton to be accessible")
 	}
-	tt.ClickAt(selInfo.Bounds.X+selInfo.Bounds.W/2, selInfo.Bounds.Y+selInfo.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: selInfo.Bounds.X + selInfo.Bounds.W/2, Y: selInfo.Bounds.Y + selInfo.Bounds.H/2})
 	if err := tt.Click("English"); err != nil {
 		t.Fatalf("select English from language dropdown: %v", err)
 	}
@@ -559,11 +572,13 @@ func TestHeadlessThemeAndLocalization(t *testing.T) {
 		}
 		a.settings.Language = lc.code
 		a.syncSettingsDraft()
+		a.applyLanguageImmediately()
 		tt.Frame()
 		if !tt.HasText(lc.expect1) || !tt.HasText(lc.expect2) {
 			t.Fatalf("expected %s strings (%q, %q), got: %v", lc.code, lc.expect1, lc.expect2, tt.Texts())
 		}
 	}
+	assertReactiveClean(t, tt)
 }
 
 func TestWorkspaceNavigationAndKopiaLensSearch(t *testing.T) {
@@ -610,6 +625,7 @@ func TestWorkspaceNavigationAndKopiaLensSearch(t *testing.T) {
 	if !tt.HasText("Connect Existing") || !tt.HasText("Create New") {
 		t.Fatalf("expected Connect/Create Repository wizard modal, got: %v", tt.Texts())
 	}
+	assertReactiveClean(t, tt)
 }
 
 func TestRenderEveryViewAndModal(t *testing.T) {
@@ -635,7 +651,10 @@ func TestRenderEveryViewAndModal(t *testing.T) {
 
 	// Switch to Dark theme for remaining Chinese views (enable desktopRunning flag during render to verify desktop-only action buttons visually)
 	aZh.settings.Theme = config.ThemeDark
+	aZh.syncSettingsDraft()
+	aZh.applyAppearanceImmediately()
 	aZh.desktopRunning = true
+	aZh.bumpState()
 	ttZh.Frame()
 	saveTestPNG(t, "04_search_inspector_zh_dark", ttZh)
 
@@ -656,30 +675,28 @@ func TestRenderEveryViewAndModal(t *testing.T) {
 	if err := ttZh.Click("快照浏览"); err != nil {
 		t.Fatalf("zh snapshots dark: %v", err)
 	}
-	aZh.snapTimePreset = timePresetCustom
-	aZh.snapDateFromText = "2024-01-01"
-	aZh.snapDateToText = "2026-12-31"
+	aZh.snapTimePresetSig.Set(timePresetCustom)
+	aZh.snapDateFromTextSig.Set("2024-01-01")
+	aZh.snapDateToTextSig.Set("2026-12-31")
 	ttZh.Frame()
 	saveTestPNG(t, "21_snapshots_filters_zh_dark", ttZh)
-	aZh.snapTimePreset = timePresetAll
-	aZh.snapDateFromText = ""
-	aZh.snapDateToText = ""
+	aZh.snapTimePresetSig.Set(timePresetAll)
+	aZh.snapDateFromTextSig.Set("")
+	aZh.snapDateToTextSig.Set("")
 
 	// Render Global Search with Custom Date Range + Advanced Filters Drawer
 	if err := ttZh.Click("全局搜索"); err != nil {
 		t.Fatalf("zh search advanced: %v", err)
 	}
-	aZh.searchSelectedRow = -1
-	aZh.searchTimePreset = timePresetCustom
-	aZh.searchDateFromText = "2024-01-01"
-	aZh.searchDateToText = "2026-12-31"
-	aZh.searchShowAdvanced = true
-	aZh.searchDirty = true
+	aZh.searchSelectedKeySig.Set("")
+	aZh.searchTimePresetSig.Set(timePresetCustom)
+	aZh.searchDateFromTextSig.Set("2024-01-01")
+	aZh.searchDateToTextSig.Set("2026-12-31")
+	aZh.searchShowAdvancedSig.Set(true)
 	ttZh.Frame()
 	saveTestPNG(t, "22_search_date_range_zh_dark", ttZh)
-	aZh.searchTimePreset = timePresetAll
-	aZh.searchShowAdvanced = false
-	aZh.searchDirty = true
+	aZh.searchTimePresetSig.Set(timePresetAll)
+	aZh.searchShowAdvancedSig.Set(false)
 
 	if err := ttZh.Click("备份策略"); err != nil {
 		t.Fatalf("zh policies: %v", err)
@@ -710,14 +727,22 @@ func TestRenderEveryViewAndModal(t *testing.T) {
 	aZh.desktopRunning = true
 	_ = ttZh.Click("添加仓库")
 	saveTestPNG(t, "17_connect_modal_existing_zh_dark", ttZh)
+	aZh.connectModalOpenSig.Set(false)
+	ttZh.Frame()
 	aZh.connectForm.provider = "rclone"
+	aZh.connectModalOpenSig.Set(true)
 	ttZh.Frame()
 	saveTestPNG(t, "26_connect_rclone_zh_dark", ttZh)
+	aZh.connectModalOpenSig.Set(false)
+	ttZh.Frame()
 	aZh.connectForm.provider = "filesystem"
 	aZh.desktopRunning = false
+	aZh.connectModalOpenSig.Set(true)
+	ttZh.Frame()
 	_ = ttZh.Click("创建新仓库")
 	_ = ttZh.Click("高级加密与分块参数")
 	saveTestPNG(t, "11_connect_modal_zh_dark", ttZh)
+	assertReactiveClean(t, ttZh)
 
 	// 2. English Light views & Restore modal
 	cfgEn := config.DefaultSettings()
@@ -799,7 +824,7 @@ func TestSidebarRailAdaptiveResizeAndModalSpacing(t *testing.T) {
 		if info, ok := tt.AccessByRole(ui.RoleButton, label); ok {
 			return info.Bounds, true
 		}
-		if info, ok := tt.Access(label); ok {
+		if info, ok := tt.AccessNamed(label); ok {
 			return info.Bounds, true
 		}
 		return tt.Find(label)
@@ -815,17 +840,17 @@ func TestSidebarRailAdaptiveResizeAndModalSpacing(t *testing.T) {
 	}
 
 	// 3. Dragging divider hard left clamps smoothly at SidebarMinWidth (144) and NEVER bounces back to 232!
-	tt.Press(initialW, 300)
-	tt.Move(20, 300)
-	tt.Release(20, 300)
+	tt.Press(ui.Point{X: initialW, Y: 300}, 0)
+	tt.MoveTo(ui.Point{X: 20, Y: 300})
+	tt.Release(ui.Point{X: 20, Y: 300})
 	if a.sidebarLiveWidth != config.SidebarMinWidth {
 		t.Fatalf("expected dragging hard left to clamp solidly at %v without bouncing back, got %v", config.SidebarMinWidth, a.sidebarLiveWidth)
 	}
 
 	// Dragging divider hard right clamps smoothly at SidebarMaxWidth (340).
-	tt.Press(a.sidebarLiveWidth, 300)
-	tt.Move(520, 300)
-	tt.Release(520, 300)
+	tt.Press(ui.Point{X: a.sidebarLiveWidth, Y: 300}, 0)
+	tt.MoveTo(ui.Point{X: 520, Y: 300})
+	tt.Release(ui.Point{X: 520, Y: 300})
 	if a.sidebarLiveWidth != config.SidebarMaxWidth {
 		t.Fatalf("expected dragging hard right to clamp solidly at %v, got %v", config.SidebarMaxWidth, a.sidebarLiveWidth)
 	}
@@ -1131,8 +1156,7 @@ func TestRefreshSnapshotDiffDateRangeAndPagination(t *testing.T) {
 	}
 
 	// Verify filtering Snapshot Diff by note ("Annual archive") or date immediately selects snap-docs-1 and updates diff
-	a.diffSnapSearch = "Annual archive"
-	a.applyDiffSnapshotFilterSelection(a.filteredDiffSnapshots())
+	a.diffSnapSearchSig.Set("Annual archive")
 	tt.Frame()
 	if a.diffBaseSnapID != "snap-docs-1" {
 		t.Fatalf("expected diffSnapSearch='Annual archive' to automatically select snap-docs-1 as base, got %s", a.diffBaseSnapID)
@@ -1140,22 +1164,23 @@ func TestRefreshSnapshotDiffDateRangeAndPagination(t *testing.T) {
 	if !tt.HasText("1 / 3 个快照") {
 		t.Fatalf("expected '1 / 3 个快照' match counter when filtering diff snapshots by note, got: %v", tt.Texts())
 	}
-	a.diffSnapSearch = ""
+	a.diffSnapSearchSig.Set("")
 	tt.Frame()
 
 	// Verify filtering the bottom Snapshot Diff table by modification date/time string (fixture date 2026-11-09)
 	const roadmapModDate = "2026-11-09"
-	a.diffFilterQuery = roadmapModDate
+	a.diffFilterQuerySig.Set(roadmapModDate)
 	tt.Frame()
 	if !tt.HasText("2026-Product-Roadmap.pdf") {
 		t.Fatalf("expected diffFilterQuery=%q (date) to match modified timestamp of 2026-Product-Roadmap.pdf", roadmapModDate)
 	}
-	a.diffFilterQuery = ""
+	a.diffFilterQuerySig.Set("")
 	tt.Frame()
 
 	// Verify activeRefreshStatus reports spinning=true and status text while refreshing or comparing
 	a.refreshing = true
 	a.refreshPhase = locales.SyncingRepository()
+	a.bumpState()
 	tt.Frame()
 	prof, st := a.activeRepoState()
 	if spinning, label := a.activeRefreshStatus(prof, st); !spinning || label != "正在同步仓库…" {
@@ -1166,6 +1191,7 @@ func TestRefreshSnapshotDiffDateRangeAndPagination(t *testing.T) {
 	}
 	a.refreshing = false
 	a.refreshPhase = ""
+	a.bumpState()
 	tt.Frame()
 
 	// 3. Verify Time Range & Multi-Year Quick Jumper & Lazy Loading in Snapshot Timeline ("快照浏览")
@@ -1174,12 +1200,12 @@ func TestRefreshSnapshotDiffDateRangeAndPagination(t *testing.T) {
 	}
 	// Filter timeline to oldest year (fixture 2024) without scrolling
 	const oldestYear = "2024"
-	a.snapYearFilter = oldestYear
+	a.snapYearFilterSig.Set(oldestYear)
 	tt.Frame()
 	if !tt.HasText("Annual archive baseline") {
 		t.Fatalf("expected oldest year filter (%s) to show Annual archive baseline snapshot", oldestYear)
 	}
-	a.snapYearFilter = ""
+	a.snapYearFilterSig.Set("")
 
 	// Verify Snapshot Timeline lazy loading ("加载更多" / "展开全部") when > 40 snapshots exist
 	manySnaps := make([]*kopia.Snapshot, 0, 95)
@@ -1193,8 +1219,9 @@ func TestRefreshSnapshotDiffDateRangeAndPagination(t *testing.T) {
 			Summary:     &kopia.DirectorySummary{TotalFileSize: 1024 * 1024, TotalFileCount: 10},
 		})
 	}
-	a.snapshots = manySnaps
-	a.snapDisplayLimit = defaultSnapshotPageSize // 40
+	a.setSnapshotsSlice(manySnaps)
+	a.snapDisplayLimitSig.Set(defaultSnapshotPageSize) // 40
+	bumpSig(a.snapDataRevSig)
 	tt.Frame()
 	if !tt.HasText("加载更多（剩余 55 项）") || !tt.HasText("展开全部（95 项）") {
 		t.Fatalf("expected lazy-load buttons for 95 snapshots, got: %v", tt.Texts())
@@ -1212,10 +1239,9 @@ func TestRefreshSnapshotDiffDateRangeAndPagination(t *testing.T) {
 	}
 	// Filter search to the 2024-11-09 fixture snapshot date so only items present then match
 	const twoYearsAgo = "2024-11-09"
-	a.searchTimePreset = timePresetCustom
-	a.searchDateFrom, _ = parseFlexibleDate(twoYearsAgo, false)
-	a.searchDateTo, _ = parseFlexibleDate(twoYearsAgo, true)
-	a.searchDirty = true
+	a.searchTimePresetSig.Set(timePresetCustom)
+	a.searchDateFromTextSig.Set(twoYearsAgo)
+	a.searchDateToTextSig.Set(twoYearsAgo)
 	tt.Frame()
 	if tt.HasText("2026-Product-Roadmap.pdf") {
 		t.Fatalf("expected recent-only file 2026-Product-Roadmap.pdf to be excluded by 2-year-old date range")
@@ -1249,7 +1275,7 @@ func TestRefreshSnapshotDiffDateRangeAndPagination(t *testing.T) {
 		})
 	}
 	a.Engine().SeedRepo("repo-primary", "Studio NAS", manyItems)
-	a.searchDirty = true
+	bumpSig(a.searchDataRevSig)
 	tt.Frame()
 
 	if !tt.HasText("显示 1–150 / 共 210 项") || !tt.HasText("第 1 / 2 页") {
@@ -1261,6 +1287,7 @@ func TestRefreshSnapshotDiffDateRangeAndPagination(t *testing.T) {
 	if a.searchPageOffset != 150 || !tt.HasText("显示 151–210 / 共 210 项") || !tt.HasText("第 2 / 2 页") {
 		t.Fatalf("expected page 2 (151–210 of 210) after clicking Next, got offset=%d texts=%v", a.searchPageOffset, tt.Texts())
 	}
+	assertReactiveClean(t, tt)
 }
 
 func TestConnectProvidersRcloneSFTPAndPathExpansion(t *testing.T) {

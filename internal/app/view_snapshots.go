@@ -1,8 +1,8 @@
 // @scope.file app.view_snapshots
-// @hash sha256:d032290fc4d5b704
-// @implements spec.desktop_ui sha256:67347d72ce79be0a
-// @ref default github.com/egoist/mygo@0.9.1
-// @ref default github.com/egoist/mygo/ui@0.9.1
+// @hash sha256:cf389c4bf51c404f
+// @implements spec.desktop_ui sha256:3041bbdcf0b5a494
+// @ref default github.com/egoist/mygo@1.0.0-beta.13
+// @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
 // @ref default config.store sha256:b49642aa028d360a
 // @ref default index.diff sha256:bffd1e6ac38d6e3a
 // @ref default index.engine sha256:1aea8ec7725d31ae
@@ -10,12 +10,13 @@
 // @ref default kopia.manager sha256:332d271a00525eae
 // @ref default kopia.types sha256:06dd81559d688041
 // @ref default app.cache sha256:6e5e1b91e6872ef4
-// @ref default app.core sha256:4089493662be47e2
+// @ref default app.core sha256:830d7645eba5e72c
 // @ref default app.icons sha256:a3df148b095e3dde
-// @ref default app.theme sha256:5167155d01845017
-// @ref default app.view_connect sha256:90b187964bdf27c9
-// @ref default app.view_diff sha256:7a1c425c5f83abf0
-// @ref default app.view_policies sha256:144a290ee4d6d2f2
+// @ref default app.signals sha256:0be1f28dd5b20172
+// @ref default app.theme sha256:baa143a3d5228a1c
+// @ref default app.view_connect sha256:09aab3e63b0eb131
+// @ref default app.view_diff sha256:2a857cdefb2a7794
+// @ref default app.view_policies sha256:bc035c30ff149ed4
 // Snapshot timeline, directory tree browser, FUSE/WebDAV mount integration, and file restore modal.
 
 package app
@@ -32,6 +33,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mygopia/internal/config"
@@ -40,15 +42,27 @@ import (
 	"mygopia/locales"
 )
 
+func (a *App) syncSelectedSnapSignal() {
+	if a.selectedSnapIdx >= 0 && a.selectedSnapIdx < len(a.snapshots) && a.snapshots[a.selectedSnapIdx] != nil {
+		a.selectedSnapIDSig.Set(a.snapshots[a.selectedSnapIdx].ID)
+	} else {
+		a.selectedSnapIDSig.Set("")
+	}
+}
+
 func (a *App) openSnapshotsForSource(src kopia.SourceInfo) {
 	srcStr := src.String()
 	if a.snapSourceStr != srcStr {
 		a.snapSourceStr = srcStr
+		a.snapSourceSig.Set(srcStr)
 		a.selectedSnapIdx = -1
+		a.selectedSnapIDSig.Set("")
 		a.browserBreadcrumbs = nil
 		a.setBrowserEntriesSlice(nil)
+		bumpSig(a.snapDataRevSig)
 	}
 	a.activeNav = navSnapshots
+	a.activeNavSig.Set(navSnapshots)
 	a.reloadSnapshotsAsync()
 }
 
@@ -57,16 +71,20 @@ func (a *App) openSnapshotByID(repoID string, src kopia.SourceInfo, snapID strin
 		a.activateRepo(repoID)
 	}
 	a.snapSourceStr = src.String()
+	a.snapSourceSig.Set(a.snapSourceStr)
 	a.activeNav = navSnapshots
+	a.activeNavSig.Set(navSnapshots)
 
 	if a.manager == nil {
 		for i, sn := range a.snapshots {
 			if sn.ID == snapID {
 				a.selectedSnapIdx = i
+				a.selectedSnapIDSig.Set(sn.ID)
 				a.openSnapshotRoot(sn)
 				break
 			}
 		}
+		bumpSig(a.snapDataRevSig)
 		return
 	}
 
@@ -82,7 +100,9 @@ func (a *App) openSnapshotByID(repoID string, src kopia.SourceInfo, snapID strin
 		for i, sn := range cached {
 			if sn.ID == snapID {
 				a.selectedSnapIdx = i
+				a.selectedSnapIDSig.Set(sn.ID)
 				a.openSnapshotRoot(sn)
+				bumpSig(a.snapDataRevSig)
 				return
 			}
 		}
@@ -93,6 +113,7 @@ func (a *App) openSnapshotByID(repoID string, src kopia.SourceInfo, snapID strin
 	seq := a.snapLoadSeq
 	a.snapLoading = true
 	a.snapLoadSlow = a.estimateSnapListSlow(prof, st, seeded)
+	bumpSig(a.snapDataRevSig)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
@@ -102,6 +123,7 @@ func (a *App) openSnapshotByID(repoID string, src kopia.SourceInfo, snapID strin
 				if a.snapLoadSeq == seq {
 					a.snapLoading = false
 					a.snapLoadSlow = false
+					bumpSig(a.snapDataRevSig)
 				}
 			})
 			return
@@ -122,12 +144,15 @@ func (a *App) openSnapshotByID(repoID string, src kopia.SourceInfo, snapID strin
 			}
 			if len(snaps) > 0 {
 				a.selectedSnapIdx = idx
+				a.selectedSnapIDSig.Set(snaps[idx].ID)
 				a.openSnapshotRoot(snaps[idx])
 			} else {
 				a.selectedSnapIdx = -1
+				a.selectedSnapIDSig.Set("")
 				a.browserBreadcrumbs = nil
 				a.setBrowserEntriesSlice(nil)
 			}
+			bumpSig(a.snapDataRevSig)
 		})
 	}()
 }
@@ -154,6 +179,7 @@ func (a *App) reloadSnapshotsAsync() {
 		cp := sources[0].Source
 		chosen = &cp
 		a.snapSourceStr = cp.String()
+		a.snapSourceSig.Set(a.snapSourceStr)
 	}
 
 	includeIdentical := a.snapShowIdentical
@@ -168,14 +194,17 @@ func (a *App) reloadSnapshotsAsync() {
 			a.setSnapshotsSlice(cached)
 			if a.selectedSnapIdx < 0 || a.selectedSnapIdx >= len(cached) {
 				a.selectedSnapIdx = 0
+				a.selectedSnapIDSig.Set(cached[0].ID)
 				a.openSnapshotRoot(cached[0])
 			}
 		} else if a.selectedSnapIdx < 0 {
 			a.selectedSnapIdx = 0
+			a.selectedSnapIDSig.Set(cached[0].ID)
 			a.openSnapshotRoot(cached[0])
 		} else if len(a.browserBreadcrumbs) == 0 {
 			a.openSnapshotRoot(cached[a.selectedSnapIdx])
 		}
+		bumpSig(a.snapDataRevSig)
 	}
 
 	var initialSnapID string
@@ -188,6 +217,7 @@ func (a *App) reloadSnapshotsAsync() {
 	seq := a.snapLoadSeq
 	a.snapLoading = true
 	a.snapLoadSlow = a.estimateSnapListSlow(prof, st, seeded)
+	bumpSig(a.snapDataRevSig)
 
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -198,6 +228,7 @@ func (a *App) reloadSnapshotsAsync() {
 				if a.snapLoadSeq == seq {
 					a.snapLoading = false
 					a.snapLoadSlow = false
+					bumpSig(a.snapDataRevSig)
 				}
 			})
 			a.toast(err.Error(), true)
@@ -212,6 +243,7 @@ func (a *App) reloadSnapshotsAsync() {
 
 			// Fast no-op exit when background revalidation confirms cached snapshot list is already identical!
 			if snapshotsEqual(a.snapshots, snaps) && a.selectedSnapIdx >= 0 && a.selectedSnapIdx < len(snaps) && len(a.browserBreadcrumbs) > 0 && len(a.browserEntries) > 0 {
+				bumpSig(a.snapDataRevSig)
 				return
 			}
 
@@ -230,8 +262,10 @@ func (a *App) reloadSnapshotsAsync() {
 			a.setSnapshotsSlice(snaps)
 			if len(snaps) == 0 {
 				a.selectedSnapIdx = -1
+				a.selectedSnapIDSig.Set("")
 				a.browserBreadcrumbs = nil
 				a.setBrowserEntriesSlice(nil)
+				bumpSig(a.snapDataRevSig)
 				return
 			}
 			preserved := -1
@@ -245,7 +279,9 @@ func (a *App) reloadSnapshotsAsync() {
 			}
 			if preserved >= 0 {
 				a.selectedSnapIdx = preserved
+				a.selectedSnapIDSig.Set(snaps[preserved].ID)
 				if userChangedSelection && len(a.browserBreadcrumbs) > 0 {
+					bumpSig(a.snapDataRevSig)
 					return
 				}
 				if len(a.browserBreadcrumbs) == 0 {
@@ -258,8 +294,10 @@ func (a *App) reloadSnapshotsAsync() {
 				}
 			} else {
 				a.selectedSnapIdx = 0
+				a.selectedSnapIDSig.Set(snaps[0].ID)
 				a.openSnapshotRoot(snaps[0])
 			}
+			bumpSig(a.snapDataRevSig)
 		})
 	}()
 }
@@ -280,8 +318,13 @@ func (a *App) openSnapshotRoot(sn *kopia.Snapshot) {
 	}
 	a.browserBreadcrumbs = []dirCrumb{{Name: "", OID: sn.RootID}}
 	a.browserFilter = ""
+	a.browserFilterSig.Set("")
 	a.browserPageOffset = 0
+	a.browserPageOffsetSig.Set(0)
+	a.browserSelectedRow = -1
+	a.browserSelectedKeySig.Set("")
 	a.loadDirectoryEntriesWithHint(sn.RootID, sn.Summary)
+	bumpSig(a.snapDataRevSig)
 }
 
 func (a *App) loadDirectoryEntriesAsync(dirOID string) {
@@ -296,6 +339,7 @@ func (a *App) loadDirectoryEntriesWithHint(dirOID string, summary *kopia.Directo
 	a.browserLoadSeq++
 	seq := a.browserLoadSeq
 	a.browserSelectedRow = -1
+	a.browserSelectedKeySig.Set("")
 
 	// Fast synchronous path (< 20 µs): hit L1 LRU or bbolt DAG cache with zero network RPC or loading flicker!
 	if a.indexer != nil {
@@ -303,16 +347,19 @@ func (a *App) loadDirectoryEntriesWithHint(dirOID string, summary *kopia.Directo
 			a.browserLoading = false
 			a.browserLoadSlow = false
 			a.setBrowserEntriesSlice(index.ToKopiaDirEntries(cached))
+			bumpSig(a.snapDataRevSig)
 			return
 		}
 	}
 
 	if a.manager == nil {
+		bumpSig(a.snapDataRevSig)
 		return
 	}
 	prof, st := a.activeRepoState()
 	a.browserLoading = true
 	a.browserLoadSlow = a.estimateDirLoadSlow(prof, st, summary)
+	bumpSig(a.snapDataRevSig)
 
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -324,6 +371,7 @@ func (a *App) loadDirectoryEntriesWithHint(dirOID string, summary *kopia.Directo
 					a.browserLoading = false
 					a.browserLoadSlow = false
 					a.setBrowserEntriesSlice(nil)
+					bumpSig(a.snapDataRevSig)
 				}
 			})
 			a.toast(err.Error(), true)
@@ -336,37 +384,61 @@ func (a *App) loadDirectoryEntriesWithHint(dirOID string, summary *kopia.Directo
 			a.browserLoading = false
 			a.browserLoadSlow = false
 			a.setBrowserEntriesSlice(entries)
+			bumpSig(a.snapDataRevSig)
 		})
 	}()
 }
 
-func (a *App) renderSnapshotsView(c *ui.Context, _ config.RepoProfile, st kopia.RepoSnapshotState) {
-	sources := st.SourceList()
-	if len(sources) == 0 {
-		emptyState(c, iconSnapshots, locales.NoBackupSourcesYet(), locales.AddALocalFolderToStartEncrypted(), locales.AddFolder(), func() {
-			a.activeNav = navBackups
+func (a *App) renderSnapshotsView() {
+	c := ui.Current()
+	hasSourcesMemo := ui.NewMemo(func() bool {
+		a.stateRev.Get()
+		_, st := a.activeRepoState()
+		return len(st.SourceList()) > 0
+	})
+
+	// Ensure initial source selection & snapshot fetch happens outside view construction.
+	ensureInitialSnap := func() {
+		_, st := a.activeRepoState()
+		sources := st.SourceList()
+		if len(sources) > 0 && a.snapSourceStr == "" {
+			a.snapSourceStr = sources[0].Source.String()
+			a.snapSourceSig.Set(a.snapSourceStr)
+			a.reloadSnapshotsAsync()
+		}
+	}
+	if hasSourcesMemo.Peek() && a.snapSourceStr == "" {
+		c.Post(ensureInitialSnap)
+	}
+	watchChange(a.stateRev.Get, func(_, _ uint64) {
+		ensureInitialSnap()
+	})
+	watchChange(a.snapSplitWidthSig.Get, func(v, _ float32) {
+		a.snapSplitWidth = v
+	})
+
+	ui.Show(func() bool { return !hasSourcesMemo.Get() }, func() {
+		emptyState(iconSnapshots, locales.NoBackupSourcesYet(), locales.AddALocalFolderToStartEncrypted(), locales.AddFolder(), func() {
+			a.switchNavTo(navBackups)
 			a.addSourceModalOpen = true
+			a.addSourceModalOpenSig.Set(true)
 		})
-		return
-	}
-
-	if a.snapSourceStr == "" {
-		a.snapSourceStr = sources[0].Source.String()
-		a.reloadSnapshotsAsync()
-	}
-
-	ui.Split(c, &a.snapSplitWidth, func() {
-		a.renderSnapshotTimelinePane(c, st)
 	}, func() {
-		a.renderSnapshotBrowserPane(c, st)
-	}).SplitReset(285).Fill()
+		ui.Split(a.snapSplitWidthSig, func() {
+			a.renderSnapshotTimelinePane()
+		}, func() {
+			a.renderSnapshotBrowserPane()
+		}).Reset(285).
+			Limits(ui.SplitLimits{FirstMin: 220, FirstMax: 460}).
+			Style(style.Width(style.Fill), style.Height(style.Fill))
+	})
 }
 
-func (a *App) hasActiveSnapTimelineFilters() bool {
-	return a.snapTimePreset != timePresetAll ||
-		strings.TrimSpace(a.snapYearFilter) != "" ||
-		strings.TrimSpace(a.snapFilterText) != "" ||
-		a.snapPinnedOnly
+func (a *App) hasActiveSnapTimelineFiltersReactive() bool {
+	return a.snapTimePresetSig.Get() != timePresetAll ||
+		strings.TrimSpace(a.snapYearFilterSig.Get()) != "" ||
+		strings.TrimSpace(a.snapFilterTextSig.Get()) != "" ||
+		a.snapPinnedOnlySig.Get()
 }
 
 func (a *App) resetSnapTimelineFilters() {
@@ -379,250 +451,374 @@ func (a *App) resetSnapTimelineFilters() {
 	a.snapFilterText = ""
 	a.snapPinnedOnly = false
 	a.snapDisplayLimit = defaultSnapshotPageSize
+
+	a.snapTimePresetSig.Set(timePresetAll)
+	a.snapYearFilterSig.Set("")
+	a.snapDateFromTextSig.Set("")
+	a.snapDateToTextSig.Set("")
+	a.snapFilterTextSig.Set("")
+	a.snapPinnedOnlySig.Set(false)
+	a.snapDisplayLimitSig.Set(defaultSnapshotPageSize)
+	bumpSig(a.snapDataRevSig)
 }
 
-func (a *App) renderSnapshotTimelinePane(c *ui.Context, st kopia.RepoSnapshotState) {
-	p := paletteOf(c)
-	sources := st.SourceList()
-	srcKeys, srcLabels := sourceSelectOptions(sources, st)
-	curSrcLabel := ""
-	if len(srcLabels) > 0 {
-		curSrcLabel = srcLabels[0]
-		for i, k := range srcKeys {
-			if k == a.snapSourceStr {
-				curSrcLabel = srcLabels[i]
+func (a *App) ensureSelectedSnapInFiltered() {
+	filteredIdx := a.filteredSnapshotIndices()
+	if len(filteredIdx) == 0 {
+		return
+	}
+	if !slices.Contains(filteredIdx, a.selectedSnapIdx) {
+		a.selectedSnapIdx = filteredIdx[0]
+		sn := a.snapshots[a.selectedSnapIdx]
+		a.selectedSnapIDSig.Set(sn.ID)
+		a.openSnapshotRoot(sn)
+	}
+}
+
+func (a *App) renderSnapshotTimelinePane() {
+	p := paletteOf()
+
+	timePresetStrSig := ui.NewSignal(strconv.Itoa(a.snapTimePresetSig.Peek()))
+
+	watchChange(a.snapSourceSig.Get, func(srcStr, prev string) {
+		if srcStr == "" || srcStr == prev {
+			return
+		}
+		if a.snapSourceStr != srcStr {
+			a.snapSourceStr = srcStr
+			a.selectedSnapIdx = -1
+			a.selectedSnapIDSig.Set("")
+			a.browserBreadcrumbs = nil
+			a.setBrowserEntriesSlice(nil)
+			a.snapDisplayLimit = defaultSnapshotPageSize
+			a.snapDisplayLimitSig.Set(defaultSnapshotPageSize)
+			a.reloadSnapshotsAsync()
+		}
+	})
+	watchChange(timePresetStrSig.Get, func(v, _ string) {
+		if idx, err := strconv.Atoi(v); err == nil {
+			a.snapTimePreset = idx
+			a.snapTimePresetSig.Set(idx)
+			a.snapDisplayLimit = defaultSnapshotPageSize
+			a.snapDisplayLimitSig.Set(defaultSnapshotPageSize)
+			a.ensureSelectedSnapInFiltered()
+		}
+	})
+	watchChange(a.snapTimePresetSig.Get, func(v, _ int) {
+		a.snapTimePreset = v
+		timePresetStrSig.Set(strconv.Itoa(v))
+		a.ensureSelectedSnapInFiltered()
+	})
+	watchChange(a.snapYearFilterSig.Get, func(v, _ string) {
+		a.snapYearFilter = v
+		a.snapDisplayLimit = defaultSnapshotPageSize
+		a.snapDisplayLimitSig.Set(defaultSnapshotPageSize)
+		a.ensureSelectedSnapInFiltered()
+	})
+	watchChange(a.snapFilterTextSig.Get, func(v, _ string) {
+		a.snapFilterText = v
+		a.snapDisplayLimit = defaultSnapshotPageSize
+		a.snapDisplayLimitSig.Set(defaultSnapshotPageSize)
+		a.ensureSelectedSnapInFiltered()
+	})
+	watchChange(a.snapShowIdenticalSig.Get, func(v, prev bool) {
+		if v == prev {
+			return
+		}
+		a.snapShowIdentical = v
+		a.reloadSnapshotsAsync()
+	})
+	watchChange(a.snapPinnedOnlySig.Get, func(v, _ bool) {
+		a.snapPinnedOnly = v
+		a.snapDisplayLimit = defaultSnapshotPageSize
+		a.snapDisplayLimitSig.Set(defaultSnapshotPageSize)
+		a.ensureSelectedSnapInFiltered()
+	})
+	watchChange(a.snapDisplayLimitSig.Get, func(v, _ int) {
+		a.snapDisplayLimit = v
+	})
+	watchChange(a.selectedSnapIDSig.Get, func(snapID, prev string) {
+		if snapID == "" || snapID == prev {
+			return
+		}
+		for i, sn := range a.snapshots {
+			if sn != nil && sn.ID == snapID {
+				if a.selectedSnapIdx != i {
+					a.selectedSnapIdx = i
+					a.openSnapshotRoot(sn)
+				}
 				break
 			}
 		}
-	}
+	})
 
-	ui.Column(c).Fill().Padding(12).Gap(8).Background(p.cardBg).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-			if ui.Select(c.Key("snap-source-sel"), &curSrcLabel, srcLabels).Label(locales.SelectSource()).MinWidth(0).Grow(1).Changed() {
-				for i, lb := range srcLabels {
-					if lb == curSrcLabel && i < len(srcKeys) {
-						if a.snapSourceStr != srcKeys[i] {
-							a.snapSourceStr = srcKeys[i]
-							a.selectedSnapIdx = -1
-							a.browserBreadcrumbs = nil
-							a.setBrowserEntriesSlice(nil)
-						}
-						break
+	filteredSnapsMemo := ui.NewMemoFunc(func() []*kopia.Snapshot {
+		a.snapDataRevSig.Get()
+		a.stateRev.Get()
+		a.snapTimePresetSig.Get()
+		a.snapYearFilterSig.Get()
+		a.snapDateFromTextSig.Get()
+		a.snapDateToTextSig.Get()
+		a.snapFilterTextSig.Get()
+		a.snapPinnedOnlySig.Get()
+		idxs := a.filteredSnapshotIndices()
+		out := make([]*kopia.Snapshot, len(idxs))
+		for i, idx := range idxs {
+			out[i] = a.snapshots[idx]
+		}
+		return out
+	}, nil)
+
+	visibleSnapsMemo := ui.NewMemoFunc(func() []*kopia.Snapshot {
+		all := filteredSnapsMemo.Get()
+		lim := a.snapDisplayLimitSig.Get()
+		if lim <= 0 {
+			lim = defaultSnapshotPageSize
+		}
+		if len(all) > lim {
+			return all[:lim]
+		}
+		return all
+	}, nil)
+
+	yearsMemo := ui.NewMemoFunc(func() []string {
+		a.snapDataRevSig.Get()
+		a.stateRev.Get()
+		return snapshotYears(a.snapshots)
+	}, nil)
+
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12), style.Gap(8), style.Background(p.cardBg)).Children(func() {
+		// Source selector + Compare button
+		ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+			ui.SelectNamed(a.snapSourceSig, func() []string {
+				a.stateRev.Get()
+				_, st := a.activeRepoState()
+				srcKeys, _ := sourceSelectOptions(st.SourceList(), st)
+				return srcKeys
+			}, func(v string) string {
+				_, st := a.activeRepoState()
+				srcKeys, srcLabels := sourceSelectOptions(st.SourceList(), st)
+				for i, k := range srcKeys {
+					if k == v && i < len(srcLabels) {
+						return srcLabels[i]
 					}
 				}
-				a.snapDisplayLimit = defaultSnapshotPageSize
-				a.reloadSnapshotsAsync()
-			}
-			if len(a.snapshots) >= 2 {
-				if ui.Button(c, "").Label(locales.CompareProgress()).Tooltip(locales.CompareSnapshots()).Padding(5, 7).Children(func() {
-					ui.Icon(c, iconDiff).FontSize(13.5)
-				}).Clicked() {
+				return v
+			}).Key("snap-source-sel").Label(locales.SelectSource()).Style(style.MinWidth(0), style.Grow(1))
+
+			ui.Show(func() bool {
+				a.snapDataRevSig.Get()
+				return len(a.snapshots) >= 2
+			}, func() {
+				ui.Button("").Label(locales.CompareProgress()).Tooltip(locales.CompareSnapshots()).Style(style.Padding(5, 7)).Children(func() {
+					ui.Icon(iconDiff).Style(style.FontSize(13.5))
+				}).OnClick(func() {
+					_, st := a.activeRepoState()
 					src := parseTargetKey(a.snapSourceStr, st)
 					baseID := a.snapshots[1].ID
 					if a.selectedSnapIdx > 0 && a.selectedSnapIdx < len(a.snapshots) {
 						baseID = a.snapshots[a.selectedSnapIdx].ID
 					}
 					a.openDiffForSource(src, baseID, a.snapshots[0].ID)
-				}
-			}
+				})
+			})
 		})
 
-		// Time-range & multi-year quick jumper (prevents endless scrolling across 10-year histories)
-		timeLabels := timeRangePresetLabels()
-		if a.snapTimePreset < 0 || a.snapTimePreset >= len(timeLabels) {
-			a.snapTimePreset = 0
-		}
-		curTimeLabel := timeLabels[a.snapTimePreset]
-		years := snapshotYears(a.snapshots)
-		curYear := a.snapYearFilter
-		if curYear == "" || !slices.Contains(years, curYear) {
-			curYear = years[0]
-		}
+		// Time-range & multi-year quick jumper
+		ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+			timeValues := []string{"0", "1", "2", "3", "4", "5", "6"}
+			ui.SelectNamed(timePresetStrSig, timeValues, func(v string) string {
+				labels := timeRangePresetLabels()
+				if idx, err := strconv.Atoi(v); err == nil && idx >= 0 && idx < len(labels) {
+					return labels[idx]
+				}
+				return labels[0]
+			}).Key("snap-time-sel").Label(locales.TimeRange()).Style(style.MinWidth(0), style.Grow(1))
 
-		ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-			if ui.Select(c.Key("snap-time-sel"), &curTimeLabel, timeLabels).Label(locales.TimeRange()).MinWidth(0).Grow(1).Changed() {
-				for i, lb := range timeLabels {
-					if lb == curTimeLabel {
-						a.snapTimePreset = i
-						a.snapDisplayLimit = defaultSnapshotPageSize
-						break
+			ui.Show(func() bool { return len(yearsMemo.Get()) > 2 }, func() {
+				ui.SelectNamed(a.snapYearFilterSig, func() []string {
+					yrs := yearsMemo.Get()
+					vals := make([]string, 0, len(yrs))
+					vals = append(vals, "")
+					if len(yrs) > 1 {
+						vals = append(vals, yrs[1:]...)
 					}
-				}
-			}
-			if len(years) > 2 {
-				if ui.Select(c.Key("snap-year-sel"), &curYear, years).MinWidth(0).Width(104).Shrink(0).Changed() {
-					if curYear == years[0] {
-						a.snapYearFilter = ""
-					} else {
-						a.snapYearFilter = curYear
+					return vals
+				}, func(v string) string {
+					if v == "" {
+						return locales.AllYears()
 					}
-					a.snapDisplayLimit = defaultSnapshotPageSize
-				}
-			}
+					return v
+				}).Key("snap-year-sel").Style(style.MinWidth(0), style.Width(104), style.NoShrink(true))
+			})
 		})
 
-		if a.snapTimePreset == timePresetCustom {
-			if renderDateRangeInputs(c, "snap", &a.snapDateFrom, &a.snapDateFromText, &a.snapDateTo, &a.snapDateToText) {
+		ui.Show(func() bool { return a.snapTimePresetSig.Get() == timePresetCustom }, func() {
+			renderDateRangeInputs("snap", &a.snapDateFrom, a.snapDateFromTextSig, &a.snapDateTo, a.snapDateToTextSig, func() {
+				a.snapDateFromText = a.snapDateFromTextSig.Peek()
+				a.snapDateToText = a.snapDateToTextSig.Peek()
 				a.snapDisplayLimit = defaultSnapshotPageSize
-			}
-		}
+				a.snapDisplayLimitSig.Set(defaultSnapshotPageSize)
+				a.ensureSelectedSnapInFiltered()
+				bumpSig(a.snapDataRevSig)
+			})
+		})
 
-		if ui.SearchField(c.Key("snap-note-filter"), &a.snapFilterText).
-			Placeholder(locales.FilterNotesOrTime()).
-			Changed() {
-			a.snapDisplayLimit = defaultSnapshotPageSize
-		}
+		ui.SearchField(a.snapFilterTextSig).
+			Placeholder(locales.FilterNotesOrTime()).Key("snap-note-filter")
 
-		ui.Row(c).AlignItems(ui.Center).Wrap().Gap(10).Children(func() {
-			if ui.Checkbox(c, &a.snapShowIdentical, locales.ShowIdenticalSnapshots()).Changed() {
-				a.reloadSnapshotsAsync()
-			}
-			if ui.Checkbox(c, &a.snapPinnedOnly, locales.PinnedOnly()).Changed() {
-				a.snapDisplayLimit = defaultSnapshotPageSize
-			}
-			if a.hasActiveSnapTimelineFilters() {
-				ui.Spacer(c)
-				if compactButton(c, locales.ResetFilters()).Clicked() {
+		ui.Row().Style(style.Align(style.Center), style.Wrap(true), style.Gap(10)).Children(func() {
+			ui.Checkbox(a.snapShowIdenticalSig, locales.ShowIdenticalSnapshots())
+			ui.Checkbox(a.snapPinnedOnlySig, locales.PinnedOnly())
+			ui.Show(a.hasActiveSnapTimelineFiltersReactive, func() {
+				ui.Spacer()
+				compactButton(locales.ResetFilters()).OnClick(func() {
 					a.resetSnapTimelineFilters()
-				}
-			}
+				})
+			})
 		})
 
-		ui.Box(c).Height(1).Background(p.border).Shrink(0)
+		ui.Box().Style(style.Height(1), style.Background(p.border), style.NoShrink(true))
 
-		if a.snapLoading && len(a.snapshots) == 0 {
-			ui.Column(c).Grow(1).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Text(c, locales.Loading()).TextColor(p.muted)
-			})
-			return
-		}
-		if len(a.snapshots) == 0 {
-			emptyState(c, iconSnapshots, locales.NoSnapshotsForThisSource(), "", "", nil)
-			return
-		}
-
-		filteredIdx := a.filteredSnapshotIndices()
-		if len(filteredIdx) == 0 {
-			emptyState(c, iconSearch, locales.NoMatchingItems(), "", locales.ResetFilters(), func() {
-				a.resetSnapTimelineFilters()
-			})
-			return
-		}
-
-		// When active filters exclude the previously selected snapshot, automatically select the first matching snapshot
-		if !slices.Contains(filteredIdx, a.selectedSnapIdx) {
-			a.selectedSnapIdx = filteredIdx[0]
-			a.openSnapshotRoot(a.snapshots[a.selectedSnapIdx])
-		}
-
-		if a.snapDisplayLimit <= 0 {
-			a.snapDisplayLimit = defaultSnapshotPageSize
-		}
-		shownCount := min(len(filteredIdx), a.snapDisplayLimit)
-
-		// Map selectedSnapIdx (index in a.snapshots) <-> visible list selection
-		visibleSelected := -1
-		for vi := range shownCount {
-			if filteredIdx[vi] == a.selectedSnapIdx {
-				visibleSelected = vi
-				break
+		// Snapshot list body
+		listStateMemo := ui.NewMemo(func() int {
+			a.snapDataRevSig.Get()
+			if a.snapLoading && len(a.snapshots) == 0 {
+				return 0 // loading
 			}
-		}
-		a.snapList.Selected = &visibleSelected
+			if len(a.snapshots) == 0 {
+				return 1 // no snapshots
+			}
+			if len(filteredSnapsMemo.Get()) == 0 {
+				return 2 // no matching filter results
+			}
+			return 3 // list ready
+		})
 
-		listEl := ui.List(c, &a.snapList, shownCount, func(vi int) {
-			origIdx := filteredIdx[vi]
-			sn := a.snapshots[origIdx]
-			selected := origIdx == a.selectedSnapIdx
-			fg, subFg, _ := tableRowColors(c, selected)
+		ui.DynamicOn(listStateMemo.Get, func(state int) {
+			switch state {
+			case 0:
+				ui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+					ui.Text(locales.Loading()).Style(style.TextColor(p.muted))
+				})
+			case 1:
+				emptyState(iconSnapshots, locales.NoSnapshotsForThisSource(), "", "", nil)
+			case 2:
+				emptyState(iconSearch, locales.NoMatchingItems(), "", locales.ResetFilters(), func() {
+					a.resetSnapTimelineFilters()
+				})
+			default:
+				ui.List(visibleSnapsMemo, func(sn *kopia.Snapshot) string { return sn.ID }, func(sn *kopia.Snapshot, r ui.ListRow) {
+					fg := func() style.Color {
+						c1, _, _ := tableRowColors(r.Selected())
+						return c1
+					}
+					subFg := func() style.Color {
+						_, c2, _ := tableRowColors(r.Selected())
+						return c2
+					}
+					row := ui.Column().Key("snap-"+sn.ID).Style(style.Padding(8, 10), style.Gap(3)).Children(func() {
+						ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+							ui.Text(formatTimestamp(sn.StartTime.Time)).Style(style.FontSize(12.5), style.FontWeight(600), style.FontFeatures("tnum"), style.TextColor(fg), style.Grow(1), style.SingleLine(true))
+							if len(sn.Pins) > 0 {
+								tableStatusPillDyn(r.Selected, locales.Pinned(), p.accent, p.accentSoft)
+							}
+						})
+						sizeStr := "—"
+						filesStr := ""
+						if sn.Summary != nil {
+							sizeStr = formatBytes(sn.Summary.TotalFileSize)
+							filesStr = intToStr(int(sn.Summary.TotalFileCount)) + " " + locales.Files()
+						}
+						ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+							ui.Text(sizeStr).Style(style.FontSize(11.5), style.FontFeatures("tnum"), style.TextColor(subFg))
+							if filesStr != "" {
+								ui.Text("· "+filesStr).Style(style.FontSize(11.5), style.TextColor(subFg), style.SingleLine(true))
+							}
+						})
+						if sn.Description != "" {
+							ui.Text(sn.Description).Style(style.FontSize(11), style.TextColor(subFg), style.SingleLine(true))
+						}
+					})
 
-			row := ui.Column(c.Key("snap-"+sn.ID)).Padding(8, 10).Gap(3).Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-					ui.Text(c, formatTimestamp(sn.StartTime.Time)).FontSize(12.5).FontWeight(600).FontFeatures("tnum").TextColor(fg).Grow(1).SingleLine()
-					if len(sn.Pins) > 0 {
-						tableStatusPill(c, selected, locales.Pinned(), p.accent, p.accentSoft)
+					row.ContextMenu(func(m *ui.Menu) {
+						isPinned := len(sn.Pins) > 0
+						pinLabel := locales.Pin()
+						if isPinned {
+							pinLabel = locales.Unpin()
+						}
+						m.Item(pinLabel).OnClick(func() {
+							a.toggleSnapshotPinAction(sn)
+						})
+						m.Item(locales.EditNote()).OnClick(func() {
+							a.editSnapID = sn.ID
+							a.editSnapDesc = sn.Description
+							a.editSnapPinned = isPinned
+							a.editSnapModalOpen = true
+							a.editSnapModalOpenSig.Set(true)
+						})
+						if len(a.snapshots) >= 2 && sn.ID != a.snapshots[0].ID {
+							m.Item(locales.CompareWithLatest()).OnClick(func() {
+								_, st := a.activeRepoState()
+								src := parseTargetKey(a.snapSourceStr, st)
+								a.openDiffForSource(src, sn.ID, a.snapshots[0].ID)
+							})
+						}
+						m.Item(locales.Restore()).OnClick(func() {
+							a.openRestoreModal(a.settings.ActiveRepoID, sn.RootID, "snapshot-"+sn.StartTime.Local().Format("20060102-1504"))
+						})
+						m.Separator()
+						m.Item(locales.DeleteSnapshot()).OnClick(func() {
+							a.deleteSnapshotAction(sn)
+						})
+					})
+				}).Select(a.selectedSnapIDSig).KeepAccent().Style(style.Grow(1))
+
+				// Lazy load / filter count footer
+				ui.Dynamic(func() {
+					totalFiltered := len(filteredSnapsMemo.Get())
+					shownCount := len(visibleSnapsMemo.Get())
+					remaining := totalFiltered - shownCount
+					if remaining > 0 {
+						ui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+							compactButton(locales.LoadMoreRemaining(remaining)).Style(style.Grow(1)).OnClick(func() {
+								next := a.snapDisplayLimitSig.Peek() + defaultSnapshotPageSize
+								a.snapDisplayLimit = next
+								a.snapDisplayLimitSig.Set(next)
+							})
+							if remaining > defaultSnapshotPageSize {
+								compactButton(locales.ShowAllCount(totalFiltered)).OnClick(func() {
+									a.snapDisplayLimit = totalFiltered
+									a.snapDisplayLimitSig.Set(totalFiltered)
+								})
+							}
+						})
+					} else if totalFiltered != len(a.snapshots) {
+						ui.Text(locales.FilteredOfTotalSnapshots(totalFiltered, len(a.snapshots))).Style(style.FontSize(11), style.TextColor(p.muted))
 					}
 				})
-				sizeStr := "—"
-				filesStr := ""
-				if sn.Summary != nil {
-					sizeStr = formatBytes(sn.Summary.TotalFileSize)
-					filesStr = intToStr(int(sn.Summary.TotalFileCount)) + " " + locales.Files()
-				}
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, sizeStr).FontSize(11.5).FontFeatures("tnum").TextColor(subFg)
-					if filesStr != "" {
-						ui.Text(c, "· "+filesStr).FontSize(11.5).TextColor(subFg).SingleLine()
-					}
-				})
-				if sn.Description != "" {
-					ui.Text(c, sn.Description).FontSize(11).TextColor(subFg).SingleLine()
-				}
-			})
-
-			row.ContextMenu(func(m *ui.Menu) {
-				isPinned := len(sn.Pins) > 0
-				pinLabel := locales.Pin()
-				if isPinned {
-					pinLabel = locales.Unpin()
-				}
-				if m.Item(pinLabel).Chosen() {
-					a.toggleSnapshotPinAction(sn)
-				}
-				if m.Item(locales.EditNote()).Chosen() {
-					a.editSnapID = sn.ID
-					a.editSnapDesc = sn.Description
-					a.editSnapPinned = isPinned
-					a.editSnapModalOpen = true
-				}
-				if len(a.snapshots) >= 2 && sn.ID != a.snapshots[0].ID {
-					if m.Item(locales.CompareWithLatest()).Chosen() {
-						src := parseTargetKey(a.snapSourceStr, st)
-						a.openDiffForSource(src, sn.ID, a.snapshots[0].ID)
-					}
-				}
-				if m.Item(locales.Restore()).Chosen() {
-					a.openRestoreModal(a.settings.ActiveRepoID, sn.RootID, "snapshot-"+sn.StartTime.Local().Format("20060102-1504"))
-				}
-				m.Separator()
-				if m.Item(locales.DeleteSnapshot()).Chosen() {
-					a.deleteSnapshotAction(sn)
-				}
-			})
-		}).Grow(1)
-
-		if listEl.Changed() && visibleSelected >= 0 && visibleSelected < shownCount {
-			a.selectedSnapIdx = filteredIdx[visibleSelected]
-			a.openSnapshotRoot(a.snapshots[a.selectedSnapIdx])
-		}
-
-		// Lazy load footer when snapshots exceed display limit
-		if remaining := len(filteredIdx) - shownCount; remaining > 0 {
-			ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-				if compactButton(c, locales.LoadMoreRemaining(remaining)).Grow(1).Clicked() {
-					a.snapDisplayLimit += defaultSnapshotPageSize
-				}
-				if remaining > defaultSnapshotPageSize {
-					if compactButton(c, locales.ShowAllCount(len(filteredIdx))).Clicked() {
-						a.snapDisplayLimit = len(filteredIdx)
-					}
-				}
-			})
-		} else if len(filteredIdx) != len(a.snapshots) {
-			ui.Text(c, locales.FilteredOfTotalSnapshots(len(filteredIdx), len(a.snapshots))).FontSize(11).TextColor(p.muted)
-		}
+			}
+		})
 	})
 }
 
 func (a *App) filteredSnapshotIndices() []int {
 	q := strings.ToLower(strings.TrimSpace(a.snapFilterText))
 	yearFilter := strings.TrimSpace(a.snapYearFilter)
+	fromDate := a.snapDateFrom
+	if parsed, ok := parseFlexibleDate(a.snapDateFromText, false); ok {
+		fromDate = parsed
+	}
+	toDate := a.snapDateTo
+	if parsed, ok := parseFlexibleDate(a.snapDateToText, true); ok {
+		toDate = parsed
+	}
 	mkey := snapTimelineMemoKey{
 		rev:        a.snapshotsRev,
 		timePreset: a.snapTimePreset,
 		yearFilter: yearFilter,
-		dateFrom:   a.snapDateFrom.UnixNano(),
-		dateTo:     a.snapDateTo.UnixNano(),
+		dateFrom:   fromDate.UnixNano(),
+		dateTo:     toDate.UnixNano(),
 		query:      q,
 		pinnedOnly: a.snapPinnedOnly,
 	}
@@ -630,7 +826,7 @@ func (a *App) filteredSnapshotIndices() []int {
 		return a.snapMemoIdx
 	}
 
-	after, before := resolveTimeRangeBounds(a.snapTimePreset, a.snapDateFrom, a.snapDateTo)
+	after, before := resolveTimeRangeBounds(a.snapTimePreset, fromDate, toDate)
 	out := make([]int, 0, len(a.snapshots))
 	for i, sn := range a.snapshots {
 		if sn == nil {
@@ -659,276 +855,409 @@ func (a *App) filteredSnapshotIndices() []int {
 	return out
 }
 
-func (a *App) renderSnapshotBrowserPane(c *ui.Context, st kopia.RepoSnapshotState) {
-	if a.selectedSnapIdx < 0 || a.selectedSnapIdx >= len(a.snapshots) {
-		emptyState(c, iconFolder, locales.SelectASnapshotToBrowseFiles(), "", "", nil)
-		return
-	}
-	if len(a.browserBreadcrumbs) > 1 && c.Shortcut(ui.Cmd, ui.KeyUp) {
-		prevIdx := len(a.browserBreadcrumbs) - 2
-		a.browserBreadcrumbs = a.browserBreadcrumbs[:prevIdx+1]
+func (a *App) renderSnapshotBrowserPane() {
+	p := paletteOf()
+
+	// Cmd+Up navigates up one directory level when inside a subdirectory.
+	ui.Shortcut(ui.Cmd, ui.KeyUp, func() {
+		if len(a.browserBreadcrumbs) > 1 {
+			prevIdx := len(a.browserBreadcrumbs) - 2
+			a.browserBreadcrumbs = a.browserBreadcrumbs[:prevIdx+1]
+			a.browserPageOffset = 0
+			a.browserPageOffsetSig.Set(0)
+			a.loadDirectoryEntriesAsync(a.browserBreadcrumbs[prevIdx].OID)
+			bumpSig(a.snapDataRevSig)
+		}
+	})
+
+	sizePresetStrSig := ui.NewSignal(strconv.Itoa(a.browserSizePresetSig.Peek()))
+	timePresetStrSig := ui.NewSignal(strconv.Itoa(a.browserTimePresetSig.Peek()))
+
+	watchChange(a.browserFilterSig.Get, func(v, _ string) {
+		a.browserFilter = v
 		a.browserPageOffset = 0
-		a.loadDirectoryEntriesAsync(a.browserBreadcrumbs[prevIdx].OID)
-	}
-	sn := a.snapshots[a.selectedSnapIdx]
-	currentOID := sn.RootID
-	if len(a.browserBreadcrumbs) > 0 {
-		currentOID = a.browserBreadcrumbs[len(a.browserBreadcrumbs)-1].OID
-	}
-
-	// Check if currentOID is mounted
-	var mountedPath string
-	for _, m := range st.Mounts {
-		if m.Root == currentOID || m.Root == sn.RootID {
-			mountedPath = m.Path
-			break
+		a.browserPageOffsetSig.Set(0)
+	})
+	watchChange(a.browserKindSegSig.Get, func(v, _ int) {
+		a.browserKindSeg = v
+		a.browserPageOffset = 0
+		a.browserPageOffsetSig.Set(0)
+	})
+	watchChange(sizePresetStrSig.Get, func(v, _ string) {
+		if idx, err := strconv.Atoi(v); err == nil {
+			a.browserSizePreset = idx
+			a.browserSizePresetSig.Set(idx)
+			a.browserPageOffset = 0
+			a.browserPageOffsetSig.Set(0)
 		}
-	}
+	})
+	watchChange(a.browserSizePresetSig.Get, func(v, _ int) {
+		a.browserSizePreset = v
+		sizePresetStrSig.Set(strconv.Itoa(v))
+	})
+	watchChange(timePresetStrSig.Get, func(v, _ string) {
+		if idx, err := strconv.Atoi(v); err == nil {
+			a.browserTimePreset = idx
+			a.browserTimePresetSig.Set(idx)
+			a.browserPageOffset = 0
+			a.browserPageOffsetSig.Set(0)
+		}
+	})
+	watchChange(a.browserTimePresetSig.Get, func(v, _ int) {
+		a.browserTimePreset = v
+		timePresetStrSig.Set(strconv.Itoa(v))
+	})
+	watchChange(a.browserSortSig.Get, func(v, _ ui.SortOrder) {
+		a.browserSort = v
+	})
+	watchChange(a.browserPageOffsetSig.Get, func(v, _ int) {
+		a.browserPageOffset = v
+	})
 
-	ui.Column(c).Fill().Padding(14, 16).Gap(10).Children(func() {
-		// Snapshot Action Header
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
-			if len(a.browserBreadcrumbs) > 1 {
-				if ui.Button(c, locales.Up()).Clicked() {
-					prevIdx := len(a.browserBreadcrumbs) - 2
-					a.browserBreadcrumbs = a.browserBreadcrumbs[:prevIdx+1]
-					a.browserPageOffset = 0
-					a.loadDirectoryEntriesAsync(a.browserBreadcrumbs[prevIdx].OID)
+	selectedSnapMemo := ui.NewMemoFunc(func() *kopia.Snapshot {
+		a.snapDataRevSig.Get()
+		id := a.selectedSnapIDSig.Get()
+		if id != "" {
+			for _, sn := range a.snapshots {
+				if sn != nil && sn.ID == id {
+					return sn
 				}
 			}
+		}
+		if a.selectedSnapIdx >= 0 && a.selectedSnapIdx < len(a.snapshots) {
+			return a.snapshots[a.selectedSnapIdx]
+		}
+		return nil
+	}, nil)
 
-			crumbNames := make([]string, len(a.browserBreadcrumbs))
-			for i, cr := range a.browserBreadcrumbs {
-				if i == 0 && cr.Name == "" {
-					crumbNames[i] = locales.Root()
-				} else {
-					crumbNames[i] = cr.Name
-				}
-			}
-			chosenCrumb := len(crumbNames) - 1
-			if len(crumbNames) > 0 {
-				if ui.Breadcrumbs(c, crumbNames, &chosenCrumb).Label(locales.Path()).Changed() && chosenCrumb >= 0 && chosenCrumb < len(a.browserBreadcrumbs) {
-					a.browserBreadcrumbs = a.browserBreadcrumbs[:chosenCrumb+1]
-					a.browserPageOffset = 0
-					a.loadDirectoryEntriesAsync(a.browserBreadcrumbs[chosenCrumb].OID)
-				}
-			}
-
-			ui.Spacer(c)
-
-			curSnapSrc := parseTargetKey(a.snapSourceStr, st)
-			_, snapHasLocal := a.resolveLocalDiffDir(curSnapSrc, st)
-			if len(a.snapshots) >= 2 || (len(a.snapshots) == 1 && snapHasLocal) {
-				ui.Button(c, locales.CompareProgress()).OnClick(func() {
-					if sn.ID == a.snapshots[0].ID {
-						if snapHasLocal {
-							a.openDiffForSource(curSnapSrc, sn.ID, diffTargetLocalDir)
-						} else if len(a.snapshots) >= 2 {
-							a.openDiffForSource(curSnapSrc, a.snapshots[1].ID, a.snapshots[0].ID)
-						}
-					} else {
-						a.openDiffForSource(curSnapSrc, sn.ID, a.snapshots[0].ID)
-					}
-				})
-			}
-
-			if mountedPath != "" {
-				if a.desktopRunning {
-					ui.Button(c, locales.OpenMount()).OnClick(func() {
-						_ = mygo.Shell.OpenPath(mountedPath)
-					})
-				}
-				ui.Button(c, locales.Unmount()).OnClick(func() {
-					a.unmountAction(sn.RootID)
-				})
+	crumbsMemo := ui.NewMemoFunc(func() []string {
+		a.snapDataRevSig.Get()
+		a.langSig.Get()
+		names := make([]string, len(a.browserBreadcrumbs))
+		for i, cr := range a.browserBreadcrumbs {
+			if i == 0 && cr.Name == "" {
+				names[i] = locales.Root()
 			} else {
-				ui.Button(c, locales.Mount()).OnClick(func() {
-					a.mountAction(sn.RootID)
+				names[i] = cr.Name
+			}
+		}
+		return names
+	}, nil)
+
+	filteredEntriesMemo := ui.NewMemoFunc(func() []*kopia.DirEntry {
+		a.snapDataRevSig.Get()
+		a.browserFilterSig.Get()
+		a.browserKindSegSig.Get()
+		a.browserSizePresetSig.Get()
+		a.browserTimePresetSig.Get()
+		a.browserDateFromTextSig.Get()
+		a.browserDateToTextSig.Get()
+		a.browserSortSig.Get()
+		return a.filteredBrowserEntries()
+	}, nil)
+
+	pageEntriesMemo := ui.NewMemoFunc(func() []*kopia.DirEntry {
+		filtered := filteredEntriesMemo.Get()
+		total := len(filtered)
+		if total == 0 {
+			return nil
+		}
+		off := a.browserPageOffsetSig.Get()
+		if off >= total {
+			off = max(0, ((total-1)/defaultTablePageSize)*defaultTablePageSize)
+		}
+		if off < 0 {
+			off = 0
+		}
+		end := min(total, off+defaultTablePageSize)
+		return filtered[off:end]
+	}, nil)
+
+	ui.Show(func() bool { return selectedSnapMemo.Get() == nil }, func() {
+		emptyState(iconFolder, locales.SelectASnapshotToBrowseFiles(), "", "", nil)
+	}, func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(14, 16), style.Gap(10)).Children(func() {
+			// Snapshot Action Header
+			ui.Row().Style(style.Align(style.Center), style.Gap(8), style.Wrap(true)).Children(func() {
+				ui.Show(func() bool {
+					a.snapDataRevSig.Get()
+					return len(a.browserBreadcrumbs) > 1
+				}, func() {
+					ui.Button(locales.Up()).OnClick(func() {
+						if len(a.browserBreadcrumbs) > 1 {
+							prevIdx := len(a.browserBreadcrumbs) - 2
+							a.browserBreadcrumbs = a.browserBreadcrumbs[:prevIdx+1]
+							a.browserPageOffset = 0
+							a.browserPageOffsetSig.Set(0)
+							a.loadDirectoryEntriesAsync(a.browserBreadcrumbs[prevIdx].OID)
+							bumpSig(a.snapDataRevSig)
+						}
+					})
 				})
-			}
 
-			isPinned := len(sn.Pins) > 0
-			pinBtnText := locales.Pin()
-			if isPinned {
-				pinBtnText = locales.Unpin()
-			}
-			ui.Button(c, pinBtnText).OnClick(func() {
-				a.toggleSnapshotPinAction(sn)
-			})
+				ui.Show(func() bool { return len(crumbsMemo.Get()) > 0 }, func() {
+					ui.Breadcrumbs(crumbsMemo, func(chosenCrumb int) {
+						if chosenCrumb >= 0 && chosenCrumb < len(a.browserBreadcrumbs) {
+							a.browserBreadcrumbs = a.browserBreadcrumbs[:chosenCrumb+1]
+							a.browserPageOffset = 0
+							a.browserPageOffsetSig.Set(0)
+							a.loadDirectoryEntriesAsync(a.browserBreadcrumbs[chosenCrumb].OID)
+							bumpSig(a.snapDataRevSig)
+						}
+					}).Label(locales.Path())
+				})
 
-			ui.Button(c, locales.EditNote()).OnClick(func() {
-				a.editSnapID = sn.ID
-				a.editSnapDesc = sn.Description
-				a.editSnapPinned = isPinned
-				a.editSnapModalOpen = true
-			})
+				ui.Spacer()
 
-			ui.PrimaryButton(c, locales.Restore()).OnClick(func() {
-				defName := "restore"
-				if len(a.browserBreadcrumbs) > 1 {
-					defName = a.browserBreadcrumbs[len(a.browserBreadcrumbs)-1].Name
-				}
-				a.openRestoreModal(a.settings.ActiveRepoID, currentOID, defName)
-			})
-		})
-
-		// Directory Entry Filter Bar (Name, Kind, Size, Modified Time Range)
-		ui.Row(c).AlignItems(ui.Center).Wrap().Gap(8).Children(func() {
-			if ui.SearchField(c.Key("dir-filter"), &a.browserFilter).
-				Placeholder(locales.FilterCurrentFolder()).
-				Grow(1).
-				MinWidth(150).
-				Changed() {
-				a.browserPageOffset = 0
-			}
-
-			if ui.Segmented(c, &a.browserKindSeg, locales.All(), locales.Files(), locales.Folders()).Changed() {
-				a.browserPageOffset = 0
-			}
-
-			sizeLabels := []string{locales.AnySize(), locales.SizeOver1MB(), locales.SizeOver10MB(), locales.SizeOver100MB(), locales.SizeOver1GB()}
-			if a.browserSizePreset < 0 || a.browserSizePreset >= len(sizeLabels) {
-				a.browserSizePreset = 0
-			}
-			curSize := sizeLabels[a.browserSizePreset]
-			if ui.Select(c.Key("dir-size-sel"), &curSize, sizeLabels).Width(104).Changed() {
-				for i, lb := range sizeLabels {
-					if lb == curSize {
-						a.browserSizePreset = i
-						a.browserPageOffset = 0
-						break
+				ui.Dynamic(func() {
+					a.stateRev.Get()
+					a.snapDataRevSig.Get()
+					sn := selectedSnapMemo.Get()
+					if sn == nil {
+						return
 					}
-				}
-			}
-
-			timeLabels := timeRangePresetLabels()
-			if a.browserTimePreset < 0 || a.browserTimePreset >= len(timeLabels) {
-				a.browserTimePreset = 0
-			}
-			curTime := timeLabels[a.browserTimePreset]
-			if ui.Select(c.Key("dir-time-sel"), &curTime, timeLabels).Width(118).Changed() {
-				for i, lb := range timeLabels {
-					if lb == curTime {
-						a.browserTimePreset = i
-						a.browserPageOffset = 0
-						break
+					_, st := a.activeRepoState()
+					currentOID := sn.RootID
+					if len(a.browserBreadcrumbs) > 0 {
+						currentOID = a.browserBreadcrumbs[len(a.browserBreadcrumbs)-1].OID
 					}
-				}
-			}
+					var mountedPath string
+					for _, m := range st.Mounts {
+						if m.Root == currentOID || m.Root == sn.RootID {
+							mountedPath = m.Path
+							break
+						}
+					}
 
-			if a.browserFilter != "" || a.browserKindSeg != 0 || a.browserSizePreset != 0 || a.browserTimePreset != 0 {
-				if compactButton(c, locales.ResetFilters()).Clicked() {
-					a.browserFilter = ""
-					a.browserKindSeg = 0
-					a.browserSizePreset = 0
-					a.browserTimePreset = 0
-					a.browserDateFrom = time.Time{}
-					a.browserDateFromText = ""
-					a.browserDateTo = time.Time{}
-					a.browserDateToText = ""
+					curSnapSrc := parseTargetKey(a.snapSourceStr, st)
+					_, snapHasLocal := a.resolveLocalDiffDir(curSnapSrc, st)
+					if len(a.snapshots) >= 2 || (len(a.snapshots) == 1 && snapHasLocal) {
+						ui.Button(locales.CompareProgress()).OnClick(func() {
+							if sn.ID == a.snapshots[0].ID {
+								if snapHasLocal {
+									a.openDiffForSource(curSnapSrc, sn.ID, diffTargetLocalDir)
+								} else if len(a.snapshots) >= 2 {
+									a.openDiffForSource(curSnapSrc, a.snapshots[1].ID, a.snapshots[0].ID)
+								}
+							} else {
+								a.openDiffForSource(curSnapSrc, sn.ID, a.snapshots[0].ID)
+							}
+						})
+					}
+
+					if mountedPath != "" {
+						if a.desktopRunning {
+							ui.Button(locales.OpenMount()).OnClick(func() {
+								_ = mygo.Shell.OpenPath(mountedPath)
+							})
+						}
+						ui.Button(locales.Unmount()).OnClick(func() {
+							a.unmountAction(sn.RootID)
+						})
+					} else {
+						ui.Button(locales.Mount()).OnClick(func() {
+							a.mountAction(sn.RootID)
+						})
+					}
+
+					isPinned := len(sn.Pins) > 0
+					pinBtnText := locales.Pin()
+					if isPinned {
+						pinBtnText = locales.Unpin()
+					}
+					ui.Button(pinBtnText).OnClick(func() {
+						a.toggleSnapshotPinAction(sn)
+					})
+
+					ui.Button(locales.EditNote()).OnClick(func() {
+						a.editSnapID = sn.ID
+						a.editSnapDesc = sn.Description
+						a.editSnapPinned = isPinned
+						a.editSnapModalOpen = true
+						a.editSnapModalOpenSig.Set(true)
+					})
+
+					ui.PrimaryButton(locales.Restore()).OnClick(func() {
+						defName := "restore"
+						if len(a.browserBreadcrumbs) > 1 {
+							defName = a.browserBreadcrumbs[len(a.browserBreadcrumbs)-1].Name
+						}
+						a.openRestoreModal(a.settings.ActiveRepoID, currentOID, defName)
+					})
+				})
+			})
+
+			// Directory Entry Filter Bar (statically mounted)
+			ui.Row().Style(style.Align(style.Center), style.Wrap(true), style.Gap(8)).Children(func() {
+				ui.SearchField(a.browserFilterSig).
+					Placeholder(locales.FilterCurrentFolder()).Key("dir-filter").
+					Style(style.Grow(1), style.MinWidth(150))
+
+				ui.Segmented(a.browserKindSegSig, locales.All(), locales.Files(), locales.Folders())
+
+				sizeValues := []string{"0", "1", "2", "3", "4"}
+				ui.SelectNamed(sizePresetStrSig, sizeValues, func(v string) string {
+					labels := []string{locales.AnySize(), locales.SizeOver1MB(), locales.SizeOver10MB(), locales.SizeOver100MB(), locales.SizeOver1GB()}
+					if idx, err := strconv.Atoi(v); err == nil && idx >= 0 && idx < len(labels) {
+						return labels[idx]
+					}
+					return labels[0]
+				}).Key("dir-size-sel").Style(style.Width(104))
+
+				timeValues := []string{"0", "1", "2", "3", "4", "5", "6"}
+				ui.SelectNamed(timePresetStrSig, timeValues, func(v string) string {
+					labels := timeRangePresetLabels()
+					if idx, err := strconv.Atoi(v); err == nil && idx >= 0 && idx < len(labels) {
+						return labels[idx]
+					}
+					return labels[0]
+				}).Key("dir-time-sel").Style(style.Width(118))
+
+				ui.Show(func() bool {
+					return a.browserFilterSig.Get() != "" ||
+						a.browserKindSegSig.Get() != 0 ||
+						a.browserSizePresetSig.Get() != 0 ||
+						a.browserTimePresetSig.Get() != 0
+				}, func() {
+					compactButton(locales.ResetFilters()).OnClick(func() {
+						a.browserFilter = ""
+						a.browserKindSeg = 0
+						a.browserSizePreset = 0
+						a.browserTimePreset = 0
+						a.browserDateFrom = time.Time{}
+						a.browserDateFromText = ""
+						a.browserDateTo = time.Time{}
+						a.browserDateToText = ""
+						a.browserPageOffset = 0
+
+						a.browserFilterSig.Set("")
+						a.browserKindSegSig.Set(0)
+						a.browserSizePresetSig.Set(0)
+						a.browserTimePresetSig.Set(0)
+						a.browserDateFromTextSig.Set("")
+						a.browserDateToTextSig.Set("")
+						a.browserPageOffsetSig.Set(0)
+						bumpSig(a.snapDataRevSig)
+					})
+				})
+			})
+
+			ui.Show(func() bool { return a.browserTimePresetSig.Get() == timePresetCustom }, func() {
+				renderDateRangeInputs("dir", &a.browserDateFrom, a.browserDateFromTextSig, &a.browserDateTo, a.browserDateToTextSig, func() {
+					a.browserDateFromText = a.browserDateFromTextSig.Peek()
+					a.browserDateToText = a.browserDateToTextSig.Peek()
 					a.browserPageOffset = 0
-				}
+					a.browserPageOffsetSig.Set(0)
+					bumpSig(a.snapDataRevSig)
+				})
+			})
+
+			cols := []ui.TableColumn{
+				{ID: "name", Title: locales.Name(), Width: 270, MinWidth: 160, Sortable: true},
+				{ID: "size", Title: locales.Size(), Width: 96, Align: style.End, Sortable: true},
+				{ID: "mtime", Title: locales.Modified(), Width: 172, Sortable: true},
+				{ID: "oid", Title: locales.ObjectID(), Width: 150},
 			}
-		})
 
-		if a.browserTimePreset == timePresetCustom {
-			if renderDateRangeInputs(c, "dir", &a.browserDateFrom, &a.browserDateFromText, &a.browserDateTo, &a.browserDateToText) {
-				a.browserPageOffset = 0
-			}
-		}
-
-		// Filter, sort & paginate directory entries
-		filtered := a.filteredBrowserEntries()
-		totalFiltered := len(filtered)
-		if a.browserPageOffset >= totalFiltered {
-			a.browserPageOffset = max(0, ((totalFiltered-1)/defaultTablePageSize)*defaultTablePageSize)
-		}
-		pageEnd := min(totalFiltered, a.browserPageOffset+defaultTablePageSize)
-		var pageEntries []*kopia.DirEntry
-		if totalFiltered > 0 {
-			pageEntries = filtered[a.browserPageOffset:pageEnd]
-		}
-
-		cols := []ui.TableColumn{
-			{ID: "name", Title: locales.Name(), Width: 270, MinWidth: 160, Sortable: true},
-			{ID: "size", Title: locales.Size(), Width: 96, Align: ui.End, Sortable: true},
-			{ID: "mtime", Title: locales.Modified(), Width: 172, Sortable: true},
-			{ID: "oid", Title: locales.ObjectID(), Width: 150},
-		}
-
-		a.browserTable.Selected = &a.browserSelectedRow
-		a.browserTable.Sort = &a.browserSort
-
-		p := paletteOf(c)
-		browserIncomplete := a.browserLoading || (a.snapLoading && len(a.snapshots) == 0)
-
-		card(c, func() {
-			tbl := ui.Table(c, &a.browserTable, cols, len(pageEntries), func(row, col int) {
-				ent := pageEntries[row]
-				selected := row == a.browserSelectedRow
-				primary, secondary, iconAccent := tableRowColors(c, selected)
-				switch col {
-				case 0:
-					nameColor := primary
-					dirIconColor := iconAccent
-					if browserIncomplete {
-						if selected {
-							nameColor = secondary
-							dirIconColor = secondary
-						} else {
-							nameColor = p.muted
-							dirIconColor = p.muted
-						}
+			card(func() {
+				tbl := ui.Table(pageEntriesMemo, func(ent *kopia.DirEntry) string {
+					return ent.Name + "\x00" + ent.ObjectID
+				}, cols, func(ent *kopia.DirEntry, col int) {
+					key := ent.Name + "\x00" + ent.ObjectID
+					isSel := func() bool { return a.browserSelectedKeySig.Get() == key }
+					primaryCol := func() style.Color {
+						c1, _, _ := tableRowColors(isSel())
+						return c1
 					}
-					rowBox := ui.Row(c).AlignItems(ui.Center).Gap(7).Children(func() {
-						if ent.IsDir() {
-							ui.Icon(c, iconFolder).FontSize(14).TextColor(dirIconColor)
-						} else {
-							ui.Icon(c, iconFile).FontSize(14).TextColor(secondary)
-						}
-						ui.Text(c, ent.Name).TextColor(nameColor).SingleLine()
-					})
-					rowBox.ContextMenu(func(m *ui.Menu) {
-						if ent.IsDir() {
-							if m.Item(locales.Browse()).Chosen() {
-								a.enterSubdirectory(ent)
-							}
-						} else if a.desktopRunning {
-							if m.Item(locales.SaveFile()).Chosen() {
-								go a.saveSingleObjectInteractive(a.settings.ActiveRepoID, ent.ObjectID, ent.Name)
-							}
-						}
-						if m.Item(locales.Restore()).Chosen() {
-							a.openRestoreModal(a.settings.ActiveRepoID, ent.ObjectID, ent.Name)
-						}
-						m.Separator()
-						if m.Item(locales.CopyObjectID()).Chosen() {
-							if a.desktopRunning {
-								mygo.Clipboard.WriteText(ent.ObjectID)
-							}
-							a.toast(locales.CopiedToClipboard(), false)
-						}
-					})
-				case 1:
-					ui.Text(c, formatBytes(ent.LogicalSize())).FontFeatures("tnum").TextColor(primary).SingleLine()
-				case 2:
-					ui.Text(c, formatTimestamp(ent.ModTime.Time)).FontFeatures("tnum").TextColor(secondary).SingleLine()
-				case 3:
-					ui.Text(c, shortenMiddle(ent.ObjectID, 16)).Font("monospace").FontSize(11.5).TextColor(secondary).SingleLine()
-				}
-			}).Grow(1)
+					secondaryCol := func() style.Color {
+						_, c2, _ := tableRowColors(isSel())
+						return c2
+					}
+					isIncomplete := func() bool {
+						a.snapDataRevSig.Get()
+						return a.browserLoading || (a.snapLoading && len(a.snapshots) == 0)
+					}
 
-			if tbl.Submitted() && a.browserSelectedRow >= 0 && a.browserSelectedRow < len(pageEntries) {
-				chosen := pageEntries[a.browserSelectedRow]
-				if chosen.IsDir() {
-					a.enterSubdirectory(chosen)
-				} else if a.desktopRunning {
-					go a.saveSingleObjectInteractive(a.settings.ActiveRepoID, chosen.ObjectID, chosen.Name)
-				}
-			}
-		}).Grow(1).Padding(0)
+					switch col {
+					case 0:
+						nameColor := func() style.Color {
+							sel := isSel()
+							c1, c2, _ := tableRowColors(sel)
+							if isIncomplete() {
+								if sel {
+									return c2
+								}
+								return p.muted
+							}
+							return c1
+						}
+						dirIconColor := func() style.Color {
+							sel := isSel()
+							_, c2, c3 := tableRowColors(sel)
+							if isIncomplete() {
+								if sel {
+									return c2
+								}
+								return p.muted
+							}
+							return c3
+						}
+						ui.Row().Style(style.Align(style.Center), style.Gap(7)).Children(func() {
+							if ent.IsDir() {
+								ui.Icon(iconFolder).Style(style.FontSize(14), style.TextColor(dirIconColor))
+							} else {
+								ui.Icon(iconFile).Style(style.FontSize(14), style.TextColor(secondaryCol))
+							}
+							ui.Text(ent.Name).Style(style.TextColor(nameColor), style.SingleLine(true))
+						})
+					case 1:
+						ui.Text(formatBytes(ent.LogicalSize())).Style(style.FontFeatures("tnum"), style.TextColor(primaryCol), style.SingleLine(true))
+					case 2:
+						ui.Text(formatTimestamp(ent.ModTime.Time)).Style(style.FontFeatures("tnum"), style.TextColor(secondaryCol), style.SingleLine(true))
+					case 3:
+						ui.Text(shortenMiddle(ent.ObjectID, 16)).Style(style.Font("monospace"), style.FontSize(11.5), style.TextColor(secondaryCol), style.SingleLine(true))
+					}
+				}).Sort(a.browserSortSig).Select(a.browserSelectedKeySig).OnActivate(func(chosen *kopia.DirEntry) {
+					if chosen == nil {
+						return
+					}
+					if chosen.IsDir() {
+						a.enterSubdirectory(chosen)
+					} else if a.desktopRunning {
+						go a.saveSingleObjectInteractive(a.settings.ActiveRepoID, chosen.ObjectID, chosen.Name)
+					}
+				}).CellMenu(func(m *ui.Menu, ent *kopia.DirEntry, _ int) {
+					if ent.IsDir() {
+						m.Item(locales.Browse()).OnClick(func() {
+							a.enterSubdirectory(ent)
+						})
+					} else if a.desktopRunning {
+						m.Item(locales.SaveFile()).OnClick(func() {
+							go a.saveSingleObjectInteractive(a.settings.ActiveRepoID, ent.ObjectID, ent.Name)
+						})
+					}
+					m.Item(locales.Restore()).OnClick(func() {
+						a.openRestoreModal(a.settings.ActiveRepoID, ent.ObjectID, ent.Name)
+					})
+					m.Separator()
+					m.Item(locales.CopyObjectID()).OnClick(func() {
+						if a.desktopRunning {
+							mygo.Clipboard.WriteText(ent.ObjectID)
+						}
+						a.toast(locales.CopiedToClipboard(), false)
+					})
+				}).Style(style.Grow(1))
+				tbl.Rows.KeepAccent()
+			}).Style(style.Grow(1), style.Padding(0))
 
-		renderPaginationBar(c, "dir-browser", &a.browserPageOffset, defaultTablePageSize, totalFiltered)
+			renderPaginationBar("dir-browser", a.browserPageOffsetSig, defaultTablePageSize, func() int {
+				return len(filteredEntriesMemo.Get())
+			}, func(next int) {
+				a.browserPageOffset = next
+				a.browserSelectedRow = -1
+				a.browserSelectedKeySig.Set("")
+			})
+		})
 	})
 }
 
@@ -938,22 +1267,33 @@ func (a *App) enterSubdirectory(ent *kopia.DirEntry) {
 	}
 	a.browserBreadcrumbs = append(a.browserBreadcrumbs, dirCrumb{Name: ent.Name, OID: ent.ObjectID})
 	a.browserFilter = ""
+	a.browserFilterSig.Set("")
 	a.browserPageOffset = 0
+	a.browserPageOffsetSig.Set(0)
 	a.loadDirectoryEntriesWithHint(ent.ObjectID, ent.DirSummary)
+	bumpSig(a.snapDataRevSig)
 }
 
 func (a *App) filteredBrowserEntries() []*kopia.DirEntry {
 	q := strings.ToLower(strings.TrimSpace(a.browserFilter))
 	col := a.browserSort.Column
 	desc := a.browserSort.Descending
+	fromDate := a.browserDateFrom
+	if parsed, ok := parseFlexibleDate(a.browserDateFromText, false); ok {
+		fromDate = parsed
+	}
+	toDate := a.browserDateTo
+	if parsed, ok := parseFlexibleDate(a.browserDateToText, true); ok {
+		toDate = parsed
+	}
 	mkey := browserFilterMemoKey{
 		rev:        a.browserEntriesRev,
 		query:      q,
 		kindSeg:    a.browserKindSeg,
 		sizePreset: a.browserSizePreset,
 		timePreset: a.browserTimePreset,
-		dateFrom:   a.browserDateFrom.UnixNano(),
-		dateTo:     a.browserDateTo.UnixNano(),
+		dateFrom:   fromDate.UnixNano(),
+		dateTo:     toDate.UnixNano(),
 		sortCol:    col,
 		sortDesc:   desc,
 	}
@@ -962,7 +1302,7 @@ func (a *App) filteredBrowserEntries() []*kopia.DirEntry {
 	}
 
 	minBytes := sizePresetBytes(a.browserSizePreset)
-	after, before := resolveTimeRangeBounds(a.browserTimePreset, a.browserDateFrom, a.browserDateTo)
+	after, before := resolveTimeRangeBounds(a.browserTimePreset, fromDate, toDate)
 
 	out := make([]*kopia.DirEntry, 0, len(a.browserEntries))
 	for _, e := range a.browserEntries {
@@ -1024,101 +1364,123 @@ func (a *App) openRestoreModal(repoID, rootOID, defaultName string) {
 	a.restoreMode = 0
 	a.restoreDestPath = ""
 	a.restoreModalOpen = true
+	a.restoreModalOpenSig.Set(true)
 }
 
-func (a *App) renderSnapshotModals(c *ui.Context) {
-	p := paletteOf(c)
-	if a.editSnapModalOpen {
-		ui.Modal(c, &a.editSnapModalOpen, func() {
-			ui.Column(c).Width(420).Gap(16).Children(func() {
-				ui.Text(c, locales.EditNote()).FontSize(15.5).FontWeight(600)
-				ui.Form(c, func() {
-					ui.Field(c, locales.SnapshotNote(), func() {
-						ui.TextInput(c.Key("snap-note-in"), &a.editSnapDesc).AutoFocus()
-					})
-					ui.Field(c, "", func() {
-						ui.Checkbox(c, &a.editSnapPinned, locales.Pinned())
-					})
+func (a *App) renderSnapshotModals() {
+	p := paletteOf()
+
+	ui.Dialog(a.editSnapModalOpenSig, func(_ ui.Element) {
+		descSig := fieldSignal(&a.editSnapDesc)
+		pinnedSig := fieldSignal(&a.editSnapPinned)
+
+		ui.Column().Style(style.Width(420), style.Gap(16)).Children(func() {
+			ui.Text(locales.EditNote()).Style(style.FontSize(15.5), style.FontWeight(600))
+			ui.Form(func() {
+				ui.Field(locales.SnapshotNote(), func() {
+					ui.TextInput(descSig).Key("snap-note-in").AutoFocus()
 				})
-				ui.Row(c).Gap(8).Justify(ui.End).Padding(4, 0, 0, 0).Children(func() {
-					if ui.Button(c, locales.Cancel()).Clicked() {
-						a.editSnapModalOpen = false
-					}
-					ui.PrimaryButton(c, locales.SaveNote()).OnClick(func() {
-						a.editSnapModalOpen = false
-						a.saveSnapshotEditAction(a.editSnapID, a.editSnapDesc, a.editSnapPinned)
-					})
+				ui.Field("", func() {
+					ui.Checkbox(pinnedSig, locales.Pinned())
+				})
+			})
+			ui.Row().Style(style.Gap(8), style.Justify(style.End), style.Padding(4, 0, 0, 0)).Children(func() {
+				ui.Button(locales.Cancel()).OnClick(func() {
+					a.editSnapModalOpen = false
+					a.editSnapModalOpenSig.Set(false)
+				})
+				ui.PrimaryButton(locales.SaveNote()).OnClick(func() {
+					a.editSnapModalOpen = false
+					a.editSnapModalOpenSig.Set(false)
+					a.saveSnapshotEditAction(a.editSnapID, descSig.Peek(), pinnedSig.Peek())
 				})
 			})
 		})
-	}
+	})
 
-	if a.restoreModalOpen {
-		ui.Modal(c, &a.restoreModalOpen, func() {
-			ui.Column(c).Width(500).Gap(16).Children(func() {
-				ui.Text(c, locales.RestoreFromSnapshot()).FontSize(15.5).FontWeight(600)
-				ui.Row(c).Children(func() {
-					ui.Segmented(c, &a.restoreMode, locales.RestoreToFolder(), locales.ExportAsZIPArchive(), locales.ExportAsTARArchive())
-				})
+	ui.Dialog(a.restoreModalOpenSig, func(_ ui.Element) {
+		modeSig := fieldSignal(&a.restoreMode)
+		destSig := fieldSignal(&a.restoreDestPath)
+		overwriteFSig := fieldSignal(&a.restoreOverwriteF)
+		overwriteDSig := fieldSignal(&a.restoreOverwriteD)
+		incrementalSig := fieldSignal(&a.restoreIncremental)
+		deleteExtraSig := fieldSignal(&a.restoreDeleteExtra)
+		ignorePermSig := fieldSignal(&a.restoreIgnorePerm)
+		skipOwnersSig := fieldSignal(&a.restoreSkipOwners)
 
-				ui.Form(c, func() {
-					ui.Field(c, locales.TargetDestination(), func() {
-						ui.Row(c).Gap(8).Children(func() {
+		ui.Column().Style(style.Width(500), style.Gap(16)).Children(func() {
+			ui.Text(locales.RestoreFromSnapshot()).Style(style.FontSize(15.5), style.FontWeight(600))
+			ui.Row().Children(func() {
+				ui.Segmented(modeSig, locales.RestoreToFolder(), locales.ExportAsZIPArchive(), locales.ExportAsTARArchive())
+			})
+
+			ui.Form(func() {
+				ui.Field(locales.TargetDestination(), func() {
+					ui.Row().Style(style.Gap(8)).Children(func() {
+						ui.TextInput(destSig).Placeholder(func() string {
 							placeholder := defaultRestorePlaceholder(a.restoreDefaultName)
-							if a.restoreMode == 1 {
+							switch modeSig.Get() {
+							case 1:
 								placeholder += ".zip"
-							} else if a.restoreMode == 2 {
+							case 2:
 								placeholder += ".tar"
 							}
-							ui.TextInput(c.Key("restore-dest"), &a.restoreDestPath).Placeholder(placeholder).Grow(1)
-							if a.desktopRunning {
-								if ui.Button(c, locales.BrowsePicker()).Clicked() {
-									if a.restoreMode == 0 {
-										go a.pickDirectoryInto(&a.restoreDestPath)
-									} else {
-										ext := ".zip"
-										if a.restoreMode == 2 {
-											ext = ".tar"
-										}
-										go func() {
-											p, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
-												Parent:      a.window,
-												DefaultPath: a.restoreDefaultName + ext,
-											})
-											if err == nil && p != "" {
-												a.uiUpdate(func() { a.restoreDestPath = p })
-											}
-										}()
+							return placeholder
+						}).Key("restore-dest").Style(style.Grow(1))
+						if a.desktopRunning {
+							ui.Button(locales.BrowsePicker()).OnClick(func() {
+								if modeSig.Peek() == 0 {
+									go a.pickDirectoryIntoSig(destSig)
+								} else {
+									ext := ".zip"
+									if modeSig.Peek() == 2 {
+										ext = ".tar"
 									}
+									go func() {
+										savedPath, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
+											Parent:      a.window,
+											DefaultPath: a.restoreDefaultName + ext,
+										})
+										if err == nil && savedPath != "" {
+											a.uiUpdate(func() {
+												a.restoreDestPath = savedPath
+												destSig.Set(savedPath)
+											})
+										}
+									}()
 								}
-							}
-						})
-					})
-				})
-
-				if a.restoreMode == 0 {
-					ui.Column(c).Padding(12, 14).Gap(8).Radius(8).Background(p.subtleBg).Border(1, p.borderSoft).Children(func() {
-						ui.Checkbox(c, &a.restoreOverwriteF, locales.OverwriteExistingFiles())
-						ui.Checkbox(c, &a.restoreOverwriteD, locales.OverwriteExistingDirectories())
-						ui.Checkbox(c, &a.restoreIncremental, locales.IncrementalSkipUnchangedFiles())
-						ui.Checkbox(c, &a.restoreDeleteExtra, locales.DeleteExtraFilesInTarget())
-						ui.Checkbox(c, &a.restoreIgnorePerm, locales.IgnorePermissionErrors())
-						ui.Checkbox(c, &a.restoreSkipOwners, locales.SkipRestoringFileOwners())
-					})
-				}
-
-				ui.Row(c).Gap(8).Justify(ui.End).Padding(4, 0, 0, 0).Children(func() {
-					if ui.Button(c, locales.Cancel()).Clicked() {
-						a.restoreModalOpen = false
-					}
-					ui.PrimaryButton(c, locales.StartRestore()).Disabled(strings.TrimSpace(a.restoreDestPath) == "").OnClick(func() {
-						a.restoreModalOpen = false
-						a.executeRestoreAction()
+							})
+						}
 					})
 				})
 			})
+
+			ui.Show(func() bool { return modeSig.Get() == 0 }, func() {
+				ui.Column().Style(style.Padding(12, 14), style.Gap(8), style.Radius(8), style.Background(p.subtleBg), style.BorderWidth(1), style.BorderColor(p.borderSoft)).Children(func() {
+					ui.Checkbox(overwriteFSig, locales.OverwriteExistingFiles())
+					ui.Checkbox(overwriteDSig, locales.OverwriteExistingDirectories())
+					ui.Checkbox(incrementalSig, locales.IncrementalSkipUnchangedFiles())
+					ui.Checkbox(deleteExtraSig, locales.DeleteExtraFilesInTarget())
+					ui.Checkbox(ignorePermSig, locales.IgnorePermissionErrors())
+					ui.Checkbox(skipOwnersSig, locales.SkipRestoringFileOwners())
+				})
+			})
+
+			ui.Row().Style(style.Gap(8), style.Justify(style.End), style.Padding(4, 0, 0, 0)).Children(func() {
+				ui.Button(locales.Cancel()).OnClick(func() {
+					a.restoreModalOpen = false
+					a.restoreModalOpenSig.Set(false)
+				})
+				ui.PrimaryButton(locales.StartRestore()).Disabled(func() bool {
+					return strings.TrimSpace(destSig.Get()) == ""
+				}).OnClick(func() {
+					a.restoreModalOpen = false
+					a.restoreModalOpenSig.Set(false)
+					a.executeRestoreAction()
+				})
+			})
 		})
-	}
+	})
 }
 
 func defaultRestorePlaceholder(defaultName string) string {

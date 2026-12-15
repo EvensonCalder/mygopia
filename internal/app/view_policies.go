@@ -1,15 +1,16 @@
 // @scope.file app.view_policies
-// @hash sha256:144a290ee4d6d2f2
-// @implements spec.desktop_ui sha256:67347d72ce79be0a
-// @ref default github.com/egoist/mygo/ui@0.9.1
+// @hash sha256:bc035c30ff149ed4
+// @implements spec.desktop_ui sha256:3041bbdcf0b5a494
+// @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
 // @ref default config.store sha256:b49642aa028d360a
 // @ref default kopia.client sha256:c1253141ff6ec455
 // @ref default kopia.manager sha256:332d271a00525eae
 // @ref default kopia.types sha256:06dd81559d688041
 // @ref default app.cache sha256:6e5e1b91e6872ef4
-// @ref default app.core sha256:4089493662be47e2
-// @ref default app.theme sha256:5167155d01845017
-// @ref default app.view_connect sha256:90b187964bdf27c9
+// @ref default app.core sha256:830d7645eba5e72c
+// @ref default app.signals sha256:0be1f28dd5b20172
+// @ref default app.theme sha256:baa143a3d5228a1c
+// @ref default app.view_connect sha256:09aab3e63b0eb131
 // Retention, scheduling, compression, ignore-rule, error-handling, and hook policy editor view.
 
 package app
@@ -20,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mygopia/internal/config"
@@ -82,7 +84,8 @@ type policyFormDraft struct {
 func (a *App) openPolicyForTarget(target kopia.SourceInfo) {
 	a.policyTargetStr = target.String()
 	a.policyLoadedTarget = ""
-	a.activeNav = navPolicies
+	a.switchNavTo(navPolicies)
+	bumpSig(a.policyDataRevSig)
 }
 
 func parseTargetKey(key string, st kopia.RepoSnapshotState) kopia.SourceInfo {
@@ -155,6 +158,7 @@ func (a *App) loadPolicyTargetAsync(target kopia.SourceInfo) {
 				a.policyResolved = resolved
 				a.policyDraft = draft
 				a.policyCleanDraft = draft
+				bumpSig(a.policyDataRevSig)
 			}
 		})
 	}()
@@ -329,139 +333,188 @@ func buildPolicyFromDraft(d policyFormDraft, isGlobalOrHost bool) *kopia.Policy 
 	return pol
 }
 
-func (a *App) renderPoliciesView(c *ui.Context, _ config.RepoProfile, st kopia.RepoSnapshotState) {
+func (a *App) renderPoliciesView() {
 	if a.policyTargetStr == "" {
 		a.policyTargetStr = "(global)"
 	}
+	_, st := a.activeRepoState()
 	target := parseTargetKey(a.policyTargetStr, st)
 	if a.policyLoadedTarget != target.String() {
 		a.loadPolicyTargetAsync(target)
 	}
 
-	ui.Split(c, &a.policySplitWidth, func() {
-		a.renderPolicyTargetsSidebar(c, st)
+	watchChange(a.policyTabSig.Get, func(v, _ int) {
+		a.policyTab = v
+	})
+	watchChange(a.policySplitWidthSig.Get, func(v, _ float32) {
+		a.policySplitWidth = v
+	})
+
+	ui.Split(a.policySplitWidthSig, func() {
+		a.renderPolicyTargetsSidebar()
 	}, func() {
-		a.renderPolicyEditorPane(c, st, target)
-	}).SplitReset(208).Fill()
+		a.renderPolicyEditorPane()
+	}).Reset(208).
+		Limits(ui.SplitLimits{FirstMin: 172, FirstMax: 360}).
+		Style(style.Width(style.Fill), style.Height(style.Fill))
 }
 
-func (a *App) renderPolicyTargetsSidebar(c *ui.Context, st kopia.RepoSnapshotState) {
-	p := paletteOf(c)
-	seen := map[string]bool{"(global)": true}
-	targets := []kopia.SourceInfo{{}}
+func (a *App) renderPolicyTargetsSidebar() {
+	p := paletteOf()
 
-	for _, s := range st.SourceList() {
-		k := s.Source.String()
-		if !seen[k] {
-			seen[k] = true
-			targets = append(targets, s.Source)
-		}
-	}
-	for _, pol := range st.Policies {
-		k := pol.Target.String()
-		if !seen[k] {
-			seen[k] = true
-			targets = append(targets, pol.Target)
-		}
-	}
-
-	ui.Column(c).Fill().Padding(12).Gap(8).Background(p.cardBg).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, locales.PolicyTargets()).FontSize(12).FontWeight(600).TextColor(p.muted).Grow(1)
-			if ui.Button(c, "").Label(locales.AddPathPolicy()).Tooltip(locales.AddPathPolicy()).Padding(4, 6).Radius(6).Children(func() {
-				ui.Icon(c, iconPlus).FontSize(13)
-			}).Clicked() {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12), style.Gap(8), style.Background(p.cardBg)).Children(func() {
+		ui.Row().Style(style.Align(style.Center)).Children(func() {
+			ui.Text(locales.PolicyTargets()).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(p.muted), style.Grow(1))
+			ui.Button("").Label(locales.AddPathPolicy()).Tooltip(locales.AddPathPolicy()).Style(style.Padding(4, 6), style.Radius(6)).Children(func() {
+				ui.Icon(iconPlus).Style(style.FontSize(13))
+			}).OnClick(func() {
 				a.newPolicyFolderPath = ""
+				a.newPolicyFolderPathSig.Set("")
 				a.addPolicyModalOpen = true
-			}
+				a.addPolicyModalOpenSig.Set(true)
+			})
 		})
 
-		ui.Scroll(c.Key("pol-targets")).Grow(1).Children(func() {
-			ui.Column(c).Gap(4).Children(func() {
-				for _, tgt := range targets {
-					tCopy := tgt
-					key := tCopy.String()
-					selected := key == a.policyTargetStr
-					label := locales.GlobalPolicy()
-					sub := "(global)"
-					if !tCopy.IsGlobal() {
-						if tCopy.Path != "" {
-							label = tCopy.Path
-							sub = tCopy.UserName + "@" + tCopy.Host
-						} else {
-							label = key
-							sub = ""
-						}
-					}
+		ui.ScrollView().Key("pol-targets").Style(style.Grow(1)).Children(func() {
+			ui.Dynamic(func() {
+				a.stateRev.Get()
+				a.policyDataRevSig.Get()
+				_, st := a.activeRepoState()
+				seen := map[string]bool{"(global)": true}
+				targets := []kopia.SourceInfo{{}}
 
-					bg := ui.Transparent
-					if selected {
-						bg = p.accentSoft
-					}
-					btn := ui.ButtonBase(c.Key("pol-tgt-"+key)).
-						Padding(7, 9).
-						Radius(7).
-						Background(bg).
-						Children(func() {
-							ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-								ui.Text(c, label).FontSize(12.5).FontWeight(500).SingleLine()
-								if sub != "" {
-									ui.Text(c, sub).FontSize(10.5).TextColor(p.muted).SingleLine()
-								}
-							})
-						})
-					if btn.Clicked() && !selected {
-						a.policyTargetStr = key
-						a.policyLoadedTarget = ""
+				for _, s := range st.SourceList() {
+					k := s.Source.String()
+					if !seen[k] {
+						seen[k] = true
+						targets = append(targets, s.Source)
 					}
 				}
+				for _, pol := range st.Policies {
+					k := pol.Target.String()
+					if !seen[k] {
+						seen[k] = true
+						targets = append(targets, pol.Target)
+					}
+				}
+
+				ui.Column().Style(style.Gap(4)).Children(func() {
+					for _, tgt := range targets {
+						tCopy := tgt
+						key := tCopy.String()
+						selected := key == a.policyTargetStr
+						label := locales.GlobalPolicy()
+						sub := "(global)"
+						if !tCopy.IsGlobal() {
+							if tCopy.Path != "" {
+								label = tCopy.Path
+								sub = tCopy.UserName + "@" + tCopy.Host
+							} else {
+								label = key
+								sub = ""
+							}
+						}
+
+						bg := style.Transparent
+						if selected {
+							bg = p.accentSoft
+						}
+						btn := ui.ButtonBase().Key("pol-tgt-"+key).
+							Style(
+								style.Padding(7, 9), style.Radius(7), style.Background(bg),
+								style.Hover(style.Background(style.Palette.SurfaceHover)),
+							).
+							Children(func() {
+								ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
+									ui.Text(label).Style(style.FontSize(12.5), style.FontWeight(500), style.SingleLine(true))
+									if sub != "" {
+										ui.Text(sub).Style(style.FontSize(10.5), style.TextColor(p.muted), style.SingleLine(true))
+									}
+								})
+							})
+						btn.OnClick(func() {
+							if key != a.policyTargetStr {
+								a.policyTargetStr = key
+								a.policyLoadedTarget = ""
+								a.loadPolicyTargetAsync(tCopy)
+								bumpSig(a.policyDataRevSig)
+							}
+						})
+					}
+				})
 			})
 		})
 	})
 }
 
-func (a *App) renderPolicyEditorPane(c *ui.Context, st kopia.RepoSnapshotState, target kopia.SourceInfo) {
-	p := paletteOf(c)
+type policyPaneKey struct {
+	tab int
+	rev uint64
+}
+
+func (a *App) renderPolicyEditorPane() {
+	p := paletteOf()
 	d := &a.policyDraft
-	var eff *kopia.Policy
-	if a.policyResolved != nil {
-		eff = a.policyResolved.Effective
+	dirtySig := ui.NewSignal(a.policyDraft != a.policyCleanDraft)
+	markDirty := func() {
+		dirtySig.Set(a.policyDraft != a.policyCleanDraft)
 	}
+	onFloat := func(float64) { markDirty() }
+	onBool := func(bool) { markDirty() }
+	onStr := func(string) { markDirty() }
 
-	isDirty := a.policyDraft != a.policyCleanDraft
+	watchChange(a.policyDataRevSig.Get, func(_, _ uint64) {
+		dirtySig.Set(a.policyDraft != a.policyCleanDraft)
+	})
 
-	ui.Column(c).Fill().Padding(16, 20).Gap(12).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(16, 20), style.Gap(12)).Children(func() {
 		// Header bar
-		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-			title := locales.GlobalPolicy()
-			if !target.IsGlobal() {
-				if target.Path != "" {
-					title = target.Path
-				} else {
-					title = target.String()
+		ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+			ui.Text(func() string {
+				a.policyDataRevSig.Get()
+				a.stateRev.Get()
+				_, st := a.activeRepoState()
+				target := parseTargetKey(a.policyTargetStr, st)
+				if target.IsGlobal() {
+					return locales.GlobalPolicy()
 				}
-			}
-			ui.Text(c, title).FontSize(15).FontWeight(600).SingleLine()
-			if isDirty {
-				statusPill(c, locales.UnsavedChanges(), c.Theme().Warning, p.warningSoft)
-			}
-			ui.Spacer(c)
+				if target.Path != "" {
+					return target.Path
+				}
+				return target.String()
+			}).Style(style.FontSize(15), style.FontWeight(600), style.SingleLine(true))
 
-			if !target.IsGlobal() {
-				ui.Button(c, locales.DeleteOverride()).TextColor(c.Theme().Danger).OnClick(func() {
-					a.deletePolicyAction(target)
-				})
-			}
-			ui.Button(c, locales.ResetChanges()).Disabled(!isDirty).OnClick(func() {
-				a.policyDraft = a.policyCleanDraft
-				a.loadPolicyTargetAsync(target)
+			ui.Show(dirtySig, func() {
+				statusPill(locales.UnsavedChanges(), style.Palette.Warning, p.warningSoft)
 			})
-			ui.PrimaryButton(c, locales.SavePolicy()).OnClick(func() {
-				a.savePolicyAction(target)
+			ui.Spacer()
+
+			ui.Show(func() bool {
+				a.policyDataRevSig.Get()
+				a.stateRev.Get()
+				_, st := a.activeRepoState()
+				return !parseTargetKey(a.policyTargetStr, st).IsGlobal()
+			}, func() {
+				ui.Button(locales.DeleteOverride()).Style(style.TextColor(style.Palette.Danger)).OnClick(func() {
+					_, st := a.activeRepoState()
+					a.deletePolicyAction(parseTargetKey(a.policyTargetStr, st))
+				})
+			})
+			ui.Button(locales.ResetChanges()).Disabled(func() bool { return !dirtySig.Get() }).OnClick(func() {
+				_, st := a.activeRepoState()
+				target := parseTargetKey(a.policyTargetStr, st)
+				a.policyDraft = a.policyCleanDraft
+				dirtySig.Set(false)
+				a.loadPolicyTargetAsync(target)
+				bumpSig(a.policyDataRevSig)
+			})
+			ui.PrimaryButton(locales.SavePolicy()).OnClick(func() {
+				_, st := a.activeRepoState()
+				a.savePolicyAction(parseTargetKey(a.policyTargetStr, st))
 			})
 		})
 
-		ui.Tabs(c, &a.policyTab,
+		ui.Tabs(a.policyTabSig,
 			locales.Retention(),
 			locales.Schedule(),
 			locales.FilesIgnores(),
@@ -470,254 +523,260 @@ func (a *App) renderPolicyEditorPane(c *ui.Context, st kopia.RepoSnapshotState, 
 			locales.ActionsLogging(),
 		)
 
-		ui.Scroll(c.Key("pol-editor-scroll")).Grow(1).Padding(0, 4, 8, 0).Children(func() {
-			card(c, func() {
-				switch a.policyTab {
-				case 0:
-					ui.Form(c, func() {
-						ui.Field(c, locales.KeepLatestSnapshots(), func() {
-							ui.NumberInput(c.Key("ret-latest"), &d.keepLatest, 0, 9999, 1).Width(150)
-						}).Description(locales.PolicyInheritZeroEffective(effIntStr(eff, func(p *kopia.Policy) *int { return p.RetentionPolicy.KeepLatest })))
-						ui.Field(c, locales.KeepHourly(), func() {
-							ui.NumberInput(c.Key("ret-hourly"), &d.keepHourly, 0, 9999, 1).Width(150)
-						}).Description(locales.PolicyInheritZeroEffective(effIntStr(eff, func(p *kopia.Policy) *int { return p.RetentionPolicy.KeepHourly })))
-						ui.Field(c, locales.KeepDaily(), func() {
-							ui.NumberInput(c.Key("ret-daily"), &d.keepDaily, 0, 9999, 1).Width(150)
-						}).Description(locales.PolicyInheritZeroEffective(effIntStr(eff, func(p *kopia.Policy) *int { return p.RetentionPolicy.KeepDaily })))
-						ui.Field(c, locales.KeepWeekly(), func() {
-							ui.NumberInput(c.Key("ret-weekly"), &d.keepWeekly, 0, 9999, 1).Width(150)
-						}).Description(locales.PolicyInheritZeroEffective(effIntStr(eff, func(p *kopia.Policy) *int { return p.RetentionPolicy.KeepWeekly })))
-						ui.Field(c, locales.KeepMonthly(), func() {
-							ui.NumberInput(c.Key("ret-monthly"), &d.keepMonthly, 0, 9999, 1).Width(150)
-						}).Description(locales.PolicyInheritZeroEffective(effIntStr(eff, func(p *kopia.Policy) *int { return p.RetentionPolicy.KeepMonthly })))
-						ui.Field(c, locales.KeepAnnual(), func() {
-							ui.NumberInput(c.Key("ret-annual"), &d.keepAnnual, 0, 9999, 1).Width(150)
-						}).Description(locales.PolicyInheritZeroEffective(effIntStr(eff, func(p *kopia.Policy) *int { return p.RetentionPolicy.KeepAnnual })))
-						ui.Field(c, "", func() {
-							ui.Checkbox(c, &d.ignoreIdent, locales.IgnoreIdenticalSnapshots())
-						})
-					})
+		paneKey := ui.NewMemo(func() policyPaneKey {
+			return policyPaneKey{tab: a.policyTabSig.Get(), rev: a.policyDataRevSig.Get()}
+		})
 
-				case 1:
-					ui.Form(c, func() {
-						ui.Field(c, "", func() {
-							ui.Checkbox(c, &d.manual, locales.ManualBackupsOnly())
-						})
-						ui.Field(c, locales.BackupIntervalMinutes(), func() {
-							ui.Row(c).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
-								ui.NumberInput(c.Key("sch-int"), &d.intervalMinutes, 0, 10080, 15).Width(96).Disabled(d.manual)
-								renderIntervalBtn := func(label string, mins float64) {
-									if !d.manual && d.intervalMinutes == mins {
-										if compactPrimaryButton(c, label).Clicked() {
-											d.intervalMinutes = mins
-										}
-									} else {
-										if compactButton(c, label).Disabled(d.manual).Clicked() {
-											d.intervalMinutes = mins
-										}
-									}
-								}
-								renderIntervalBtn(locales.Every15m(), 15)
-								renderIntervalBtn(locales.Hourly(), 60)
-								renderIntervalBtn(locales.Every6h(), 360)
-								renderIntervalBtn(locales.Daily(), 1440)
-							})
-						})
-						ui.Field(c, locales.FixedTimesOfDayHHMMOne(), func() {
-							ui.TextArea(c.Key("sch-tod"), &d.timesOfDayText).Height(72).Disabled(d.manual).Placeholder("09:00\n21:00")
-						})
-						ui.Field(c, locales.CronExpressionsOnePerLine(), func() {
-							ui.TextArea(c.Key("sch-cron"), &d.cronText).Height(64).Disabled(d.manual).Placeholder("0 */4 * * *")
-						})
-						ui.Field(c, "", func() {
-							ui.Checkbox(c, &d.runMissed, locales.RunMissedBackupsOnStartup())
-						})
-					})
-
-					// Upcoming schedule preview
-					ui.Box(c).Height(1).Background(p.border)
-					ui.Text(c, locales.UpcomingScheduledRuns()).FontSize(12.5).FontWeight(600)
-					if a.policyResolved != nil && len(a.policyResolved.UpcomingSnapshotTimes) > 0 {
-						ui.Row(c).Wrap().Gap(8).Children(func() {
-							for _, ft := range a.policyResolved.UpcomingSnapshotTimes {
-								statusPill(c, formatTimestamp(ft.Time), p.text, p.subtleBg)
-							}
-						})
-					} else {
-						ui.Text(c, locales.NoAutomaticRunsScheduled()).FontSize(12).TextColor(p.muted)
-					}
-
-				case 2:
-					ui.Form(c, func() {
-						ui.Field(c, locales.IgnoreRulesOnePatternPerLine(), func() {
-							ui.Column(c).Gap(6).Children(func() {
-								ui.TextArea(c.Key("fil-ignore"), &d.ignoreRulesText).Height(120).Font("monospace").Placeholder("node_modules/\n.DS_Store\n*.tmp")
-								if ui.Button(c, locales.AddCommonIgnores()).Clicked() {
-									preset := "node_modules/\n.DS_Store\nThumbs.db\n*.tmp\n.Trash/\n__pycache__/"
-									if strings.TrimSpace(d.ignoreRulesText) == "" {
-										d.ignoreRulesText = preset
-									} else {
-										d.ignoreRulesText += "\n" + preset
-									}
-								}
-							})
-						})
-						ui.Field(c, "", func() {
-							ui.Checkbox(c, &d.noParentIgnore, locales.DoNotInheritParentIgnoreRules())
-						})
-						ui.Field(c, locales.DotIgnoreFilesEGKopiaignoreGitignore(), func() {
-							ui.TextArea(c.Key("fil-dot"), &d.dotIgnoreText).Height(68).Font("monospace").Placeholder(".kopiaignore\n.gitignore")
-						})
-						ui.Field(c, locales.MaxFileSizeMB0Unlimited(), func() {
-							ui.NumberInput(c.Key("fil-maxmb"), &d.maxFileSizeMB, 0, 1048576, 10).Width(160)
-						})
-						ui.Field(c, "", func() {
-							ui.Column(c).Gap(6).Children(func() {
-								ui.Checkbox(c, &d.ignoreCacheDirs, locales.SkipCacheDirectoriesCachedirTAG())
-								ui.Checkbox(c, &d.oneFileSystem, locales.StayOnOneFilesystem())
-							})
-						})
-					})
-
-				case 3:
-					inheritLabel := locales.InheritDefault()
-					compAlgos := append([]string{inheritLabel, "none"}, algorithmNames(algosField(st.Algorithms, "comp"), "zstd", "zstd-fastest", "zstd-better-compression", "s2-default", "pgzip")...)
-					curComp := d.compressorName
-					if curComp == "" {
-						curComp = inheritLabel
-					}
-					curMeta := d.metaCompressor
-					if curMeta == "" {
-						curMeta = inheritLabel
-					}
-					ui.Form(c, func() {
-						ui.Field(c, locales.CompressionAlgorithm(), func() {
-							if ui.Select(c.Key("cmp-algo"), &curComp, compAlgos).Changed() {
-								if curComp == inheritLabel {
-									d.compressorName = ""
-								} else {
-									d.compressorName = curComp
-								}
-							}
-						})
-						ui.Field(c, locales.MetadataCompression(), func() {
-							if ui.Select(c.Key("cmp-meta"), &curMeta, compAlgos).Changed() {
-								if curMeta == inheritLabel {
-									d.metaCompressor = ""
-								} else {
-									d.metaCompressor = curMeta
-								}
-							}
-						})
-						ui.Field(c, locales.MinCompressSizeBytes(), func() {
-							ui.NumberInput(c.Key("cmp-min"), &d.minCompBytes, 0, 1e9, 1024).Width(180)
-						})
-						ui.Field(c, locales.MaxCompressSizeBytes0NoMax(), func() {
-							ui.NumberInput(c.Key("cmp-max"), &d.maxCompBytes, 0, 1e12, 1048576).Width(180)
-						})
-						ui.Field(c, locales.OnlyCompressExtensionsOnePerLineE(), func() {
-							ui.TextArea(c.Key("cmp-only"), &d.onlyCompText).Height(70).Font("monospace")
-						})
-						ui.Field(c, locales.NeverCompressExtensionsOnePerLineE(), func() {
-							ui.TextArea(c.Key("cmp-never"), &d.neverCompText).Height(70).Font("monospace").Placeholder(".mp4\n.zip\n.jpg")
-						})
-					})
-
-				case 4:
-					isGlobalOrHost := target.IsGlobal() || target.IsHostLevel()
-					ui.Form(c, func() {
-						ui.Field(c, locales.MaxParallelFileReads(), func() {
-							ui.NumberInput(c.Key("up-reads"), &d.maxParallelReads, 0, 128, 1).Width(150)
-						})
-						if isGlobalOrHost {
-							ui.Field(c, locales.MaxParallelSnapshotsGlobalHost(), func() {
-								ui.NumberInput(c.Key("up-snaps"), &d.maxParallelSnaps, 0, 64, 1).Width(150)
-							})
-						}
-						ui.Field(c, locales.ParallelUploadAboveSizeMB(), func() {
-							ui.NumberInput(c.Key("up-above"), &d.parallelAboveMB, 0, 65536, 16).Width(150)
-						})
-						ui.Field(c, "", func() {
-							ui.Column(c).Gap(6).Children(func() {
-								ui.Checkbox(c, &d.ignoreFileErr, locales.IgnoreFileReadErrors())
-								ui.Checkbox(c, &d.ignoreDirErr, locales.IgnoreDirectoryReadErrors())
-								ui.Checkbox(c, &d.ignoreUnknown, locales.IgnoreUnknownEntryTypes())
-							})
-						})
-					})
-
-				case 5:
-					ui.Column(c).Gap(4).Children(func() {
-						ui.Text(c, locales.HookActions()).FontSize(13).FontWeight(600)
-						ui.Text(c, locales.EnableHookActionsOnClient()).FontSize(11.5).TextColor(p.muted)
-					})
-					ui.Form(c, func() {
-						ui.Field(c, locales.BeforeSnapshotRootScript(), func() {
-							ui.TextArea(c.Key("act-before"), &d.beforeRootScript).Height(68).Font("monospace")
-						})
-						ui.Field(c, locales.AfterSnapshotRootScript(), func() {
-							ui.TextArea(c.Key("act-after"), &d.afterRootScript).Height(68).Font("monospace")
-						})
-						ui.Field(c, locales.HookExecutionMode(), func() {
-							ui.Select(c.Key("act-mode"), &d.hookMode, []string{"optional", "essential", "async"})
-						})
-						ui.Field(c, locales.HookTimeoutSeconds(), func() {
-							ui.NumberInput(c.Key("act-timeout"), &d.hookTimeoutSec, 1, 3600, 5).Width(140)
-						})
-					})
-					ui.Box(c).Height(1).Background(p.border)
-					ui.Text(c, locales.LoggingLevels()).FontSize(13).FontWeight(600)
-					ui.Form(c, func() {
-						ui.Field(c, locales.DirSnapshottedLogLevel(), func() {
-							ui.NumberInput(c.Key("log-ds"), &d.logDirSnap, 0, 10, 1).Width(140)
-						})
-						ui.Field(c, locales.DirIgnoredLogLevel(), func() {
-							ui.NumberInput(c.Key("log-di"), &d.logDirIgnored, 0, 10, 1).Width(140)
-						})
-						ui.Field(c, locales.EntrySnapshottedLogLevel(), func() {
-							ui.NumberInput(c.Key("log-es"), &d.logEntrySnap, 0, 10, 1).Width(140)
-						})
-						ui.Field(c, locales.EntryIgnoredLogLevel(), func() {
-							ui.NumberInput(c.Key("log-ei"), &d.logEntryIgnored, 0, 10, 1).Width(140)
-						})
-					})
+		ui.ScrollView().Key("pol-editor-scroll").Style(style.Grow(1), style.Padding(0, 4, 8, 0)).Children(func() {
+			ui.DynamicOn(paneKey.Get, func(pk policyPaneKey) {
+				_, st := a.activeRepoState()
+				target := parseTargetKey(a.policyTargetStr, st)
+				var eff *kopia.Policy
+				if a.policyResolved != nil {
+					eff = a.policyResolved.Effective
 				}
-			}).MaxWidth(780)
+
+				card(func() {
+					switch pk.tab {
+					case 0:
+						ui.Form(func() {
+							ui.Field(locales.KeepLatestSnapshots(), func() {
+								ui.NumberInput(fieldSignal(&d.keepLatest, onFloat), 0, 9999, 1).Key("ret-latest").Style(style.Width(150))
+							}).Description(locales.PolicyInheritZeroEffective(effIntStr(eff, func(p *kopia.Policy) *int { return p.RetentionPolicy.KeepLatest })))
+							ui.Field(locales.KeepHourly(), func() {
+								ui.NumberInput(fieldSignal(&d.keepHourly, onFloat), 0, 9999, 1).Key("ret-hourly").Style(style.Width(150))
+							}).Description(locales.PolicyInheritZeroEffective(effIntStr(eff, func(p *kopia.Policy) *int { return p.RetentionPolicy.KeepHourly })))
+							ui.Field(locales.KeepDaily(), func() {
+								ui.NumberInput(fieldSignal(&d.keepDaily, onFloat), 0, 9999, 1).Key("ret-daily").Style(style.Width(150))
+							}).Description(locales.PolicyInheritZeroEffective(effIntStr(eff, func(p *kopia.Policy) *int { return p.RetentionPolicy.KeepDaily })))
+							ui.Field(locales.KeepWeekly(), func() {
+								ui.NumberInput(fieldSignal(&d.keepWeekly, onFloat), 0, 9999, 1).Key("ret-weekly").Style(style.Width(150))
+							}).Description(locales.PolicyInheritZeroEffective(effIntStr(eff, func(p *kopia.Policy) *int { return p.RetentionPolicy.KeepWeekly })))
+							ui.Field(locales.KeepMonthly(), func() {
+								ui.NumberInput(fieldSignal(&d.keepMonthly, onFloat), 0, 9999, 1).Key("ret-monthly").Style(style.Width(150))
+							}).Description(locales.PolicyInheritZeroEffective(effIntStr(eff, func(p *kopia.Policy) *int { return p.RetentionPolicy.KeepMonthly })))
+							ui.Field(locales.KeepAnnual(), func() {
+								ui.NumberInput(fieldSignal(&d.keepAnnual, onFloat), 0, 9999, 1).Key("ret-annual").Style(style.Width(150))
+							}).Description(locales.PolicyInheritZeroEffective(effIntStr(eff, func(p *kopia.Policy) *int { return p.RetentionPolicy.KeepAnnual })))
+							ui.Field("", func() {
+								ui.Checkbox(fieldSignal(&d.ignoreIdent, onBool), locales.IgnoreIdenticalSnapshots())
+							})
+						})
+
+					case 1:
+						manualSig := fieldSignal(&d.manual, onBool)
+						intervalSig := fieldSignal(&d.intervalMinutes, onFloat)
+						ui.Form(func() {
+							ui.Field("", func() {
+								ui.Checkbox(manualSig, locales.ManualBackupsOnly())
+							})
+							ui.Field(locales.BackupIntervalMinutes(), func() {
+								ui.Row().Style(style.Gap(6), style.Align(style.Center), style.Wrap(true)).Children(func() {
+									ui.NumberInput(intervalSig, 0, 10080, 15).Key("sch-int").Style(style.Width(96)).Disabled(manualSig)
+									renderIntervalBtn := func(label string, mins float64) {
+										ui.Show(func() bool { return !manualSig.Get() && intervalSig.Get() == mins }, func() {
+											compactPrimaryButton(label).OnClick(func() {
+												intervalSig.Set(mins)
+											})
+										}, func() {
+											compactButton(label).Disabled(manualSig).OnClick(func() {
+												intervalSig.Set(mins)
+											})
+										})
+									}
+									renderIntervalBtn(locales.Every15m(), 15)
+									renderIntervalBtn(locales.Hourly(), 60)
+									renderIntervalBtn(locales.Every6h(), 360)
+									renderIntervalBtn(locales.Daily(), 1440)
+								})
+							})
+							ui.Field(locales.FixedTimesOfDayHHMMOne(), func() {
+								ui.TextArea(fieldSignal(&d.timesOfDayText, onStr)).Placeholder("09:00\n21:00").Key("sch-tod").Style(style.Height(72)).Disabled(manualSig)
+							})
+							ui.Field(locales.CronExpressionsOnePerLine(), func() {
+								ui.TextArea(fieldSignal(&d.cronText, onStr)).Placeholder("0 */4 * * *").Key("sch-cron").Style(style.Height(64)).Disabled(manualSig)
+							})
+							ui.Field("", func() {
+								ui.Checkbox(fieldSignal(&d.runMissed, onBool), locales.RunMissedBackupsOnStartup())
+							})
+						})
+
+						// Upcoming schedule preview
+						ui.Box().Style(style.Height(1), style.Background(p.border))
+						ui.Text(locales.UpcomingScheduledRuns()).Style(style.FontSize(12.5), style.FontWeight(600))
+						if a.policyResolved != nil && len(a.policyResolved.UpcomingSnapshotTimes) > 0 {
+							ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
+								for _, ft := range a.policyResolved.UpcomingSnapshotTimes {
+									statusPill(formatTimestamp(ft.Time), p.text, p.subtleBg)
+								}
+							})
+						} else {
+							ui.Text(locales.NoAutomaticRunsScheduled()).Style(style.FontSize(12), style.TextColor(p.muted))
+						}
+
+					case 2:
+						ignoreRulesSig := fieldSignal(&d.ignoreRulesText, onStr)
+						ui.Form(func() {
+							ui.Field(locales.IgnoreRulesOnePatternPerLine(), func() {
+								ui.Column().Style(style.Gap(6)).Children(func() {
+									ui.TextArea(ignoreRulesSig).Placeholder("node_modules/\n.DS_Store\n*.tmp").Key("fil-ignore").Style(style.Height(120), style.Font("monospace"))
+									ui.Button(locales.AddCommonIgnores()).OnClick(func() {
+										preset := "node_modules/\n.DS_Store\nThumbs.db\n*.tmp\n.Trash/\n__pycache__/"
+										cur := ignoreRulesSig.Peek()
+										if strings.TrimSpace(cur) == "" {
+											ignoreRulesSig.Set(preset)
+										} else {
+											ignoreRulesSig.Set(cur + "\n" + preset)
+										}
+									})
+								})
+							})
+							ui.Field("", func() {
+								ui.Checkbox(fieldSignal(&d.noParentIgnore, onBool), locales.DoNotInheritParentIgnoreRules())
+							})
+							ui.Field(locales.DotIgnoreFilesEGKopiaignoreGitignore(), func() {
+								ui.TextArea(fieldSignal(&d.dotIgnoreText, onStr)).Placeholder(".kopiaignore\n.gitignore").Key("fil-dot").Style(style.Height(68), style.Font("monospace"))
+							})
+							ui.Field(locales.MaxFileSizeMB0Unlimited(), func() {
+								ui.NumberInput(fieldSignal(&d.maxFileSizeMB, onFloat), 0, 1048576, 10).Key("fil-maxmb").Style(style.Width(160))
+							})
+							ui.Field("", func() {
+								ui.Column().Style(style.Gap(6)).Children(func() {
+									ui.Checkbox(fieldSignal(&d.ignoreCacheDirs, onBool), locales.SkipCacheDirectoriesCachedirTAG())
+									ui.Checkbox(fieldSignal(&d.oneFileSystem, onBool), locales.StayOnOneFilesystem())
+								})
+							})
+						})
+
+					case 3:
+						inheritLabel := locales.InheritDefault()
+						compKeys := append([]string{"", "none"}, algorithmNames(algosField(st.Algorithms, "comp"), "zstd", "zstd-fastest", "zstd-better-compression", "s2-default", "pgzip")...)
+						compLabel := func(v string) string {
+							if v == "" {
+								return inheritLabel
+							}
+							return v
+						}
+						ui.Form(func() {
+							ui.Field(locales.CompressionAlgorithm(), func() {
+								ui.SelectNamed(fieldSignal(&d.compressorName, onStr), compKeys, compLabel).Key("cmp-algo")
+							})
+							ui.Field(locales.MetadataCompression(), func() {
+								ui.SelectNamed(fieldSignal(&d.metaCompressor, onStr), compKeys, compLabel).Key("cmp-meta")
+							})
+							ui.Field(locales.MinCompressSizeBytes(), func() {
+								ui.NumberInput(fieldSignal(&d.minCompBytes, onFloat), 0, 1e9, 1024).Key("cmp-min").Style(style.Width(180))
+							})
+							ui.Field(locales.MaxCompressSizeBytes0NoMax(), func() {
+								ui.NumberInput(fieldSignal(&d.maxCompBytes, onFloat), 0, 1e12, 1048576).Key("cmp-max").Style(style.Width(180))
+							})
+							ui.Field(locales.OnlyCompressExtensionsOnePerLineE(), func() {
+								ui.TextArea(fieldSignal(&d.onlyCompText, onStr)).Key("cmp-only").Style(style.Height(70), style.Font("monospace"))
+							})
+							ui.Field(locales.NeverCompressExtensionsOnePerLineE(), func() {
+								ui.TextArea(fieldSignal(&d.neverCompText, onStr)).Placeholder(".mp4\n.zip\n.jpg").Key("cmp-never").Style(style.Height(70), style.Font("monospace"))
+							})
+						})
+
+					case 4:
+						isGlobalOrHost := target.IsGlobal() || target.IsHostLevel()
+						ui.Form(func() {
+							ui.Field(locales.MaxParallelFileReads(), func() {
+								ui.NumberInput(fieldSignal(&d.maxParallelReads, onFloat), 0, 128, 1).Key("up-reads").Style(style.Width(150))
+							})
+							if isGlobalOrHost {
+								ui.Field(locales.MaxParallelSnapshotsGlobalHost(), func() {
+									ui.NumberInput(fieldSignal(&d.maxParallelSnaps, onFloat), 0, 64, 1).Key("up-snaps").Style(style.Width(150))
+								})
+							}
+							ui.Field(locales.ParallelUploadAboveSizeMB(), func() {
+								ui.NumberInput(fieldSignal(&d.parallelAboveMB, onFloat), 0, 65536, 16).Key("up-above").Style(style.Width(150))
+							})
+							ui.Field("", func() {
+								ui.Column().Style(style.Gap(6)).Children(func() {
+									ui.Checkbox(fieldSignal(&d.ignoreFileErr, onBool), locales.IgnoreFileReadErrors())
+									ui.Checkbox(fieldSignal(&d.ignoreDirErr, onBool), locales.IgnoreDirectoryReadErrors())
+									ui.Checkbox(fieldSignal(&d.ignoreUnknown, onBool), locales.IgnoreUnknownEntryTypes())
+								})
+							})
+						})
+
+					case 5:
+						ui.Column().Style(style.Gap(4)).Children(func() {
+							ui.Text(locales.HookActions()).Style(style.FontSize(13), style.FontWeight(600))
+							ui.Text(locales.EnableHookActionsOnClient()).Style(style.FontSize(11.5), style.TextColor(p.muted))
+						})
+						ui.Form(func() {
+							ui.Field(locales.BeforeSnapshotRootScript(), func() {
+								ui.TextArea(fieldSignal(&d.beforeRootScript, onStr)).Key("act-before").Style(style.Height(68), style.Font("monospace"))
+							})
+							ui.Field(locales.AfterSnapshotRootScript(), func() {
+								ui.TextArea(fieldSignal(&d.afterRootScript, onStr)).Key("act-after").Style(style.Height(68), style.Font("monospace"))
+							})
+							ui.Field(locales.HookExecutionMode(), func() {
+								ui.Select(fieldSignal(&d.hookMode, onStr), []string{"optional", "essential", "async"}).Key("act-mode")
+							})
+							ui.Field(locales.HookTimeoutSeconds(), func() {
+								ui.NumberInput(fieldSignal(&d.hookTimeoutSec, onFloat), 1, 3600, 5).Key("act-timeout").Style(style.Width(140))
+							})
+						})
+						ui.Box().Style(style.Height(1), style.Background(p.border))
+						ui.Text(locales.LoggingLevels()).Style(style.FontSize(13), style.FontWeight(600))
+						ui.Form(func() {
+							ui.Field(locales.DirSnapshottedLogLevel(), func() {
+								ui.NumberInput(fieldSignal(&d.logDirSnap, onFloat), 0, 10, 1).Key("log-ds").Style(style.Width(140))
+							})
+							ui.Field(locales.DirIgnoredLogLevel(), func() {
+								ui.NumberInput(fieldSignal(&d.logDirIgnored, onFloat), 0, 10, 1).Key("log-di").Style(style.Width(140))
+							})
+							ui.Field(locales.EntrySnapshottedLogLevel(), func() {
+								ui.NumberInput(fieldSignal(&d.logEntrySnap, onFloat), 0, 10, 1).Key("log-es").Style(style.Width(140))
+							})
+							ui.Field(locales.EntryIgnoredLogLevel(), func() {
+								ui.NumberInput(fieldSignal(&d.logEntryIgnored, onFloat), 0, 10, 1).Key("log-ei").Style(style.Width(140))
+							})
+						})
+					}
+				}).Style(style.MaxWidth(780))
+			})
 		})
 	})
 }
 
-func (a *App) renderPolicyModals(c *ui.Context) {
-	if !a.addPolicyModalOpen {
-		return
-	}
-	_, st := a.activeRepoState()
-	ui.Modal(c, &a.addPolicyModalOpen, func() {
-		ui.Column(c).Width(440).Gap(16).Children(func() {
-			ui.Text(c, locales.AddPathPolicy()).FontSize(15.5).FontWeight(600)
-			ui.Form(c, func() {
-				ui.Field(c, locales.TargetFolderPath(), func() {
-					ui.Row(c).Gap(8).Children(func() {
-						ui.TextInput(c.Key("new-pol-path"), &a.newPolicyFolderPath).AutoFocus().Grow(1)
-						if a.desktopRunning {
-							if ui.Button(c, locales.BrowsePicker()).Clicked() {
-								go a.pickDirectoryInto(&a.newPolicyFolderPath)
-							}
-						}
-					})
+func (a *App) renderPolicyModals() {
+	ui.Dialog(a.addPolicyModalOpenSig, func(panel ui.Element) {
+		panel.Style(style.Width(440), style.Gap(16))
+		ui.Text(locales.AddPathPolicy()).Style(style.FontSize(15.5), style.FontWeight(600))
+		ui.Form(func() {
+			ui.Field(locales.TargetFolderPath(), func() {
+				ui.Row().Style(style.Gap(8)).Children(func() {
+					ui.TextInput(a.newPolicyFolderPathSig).Key("new-pol-path").AutoFocus().Style(style.Grow(1))
+					if a.desktopRunning {
+						ui.Button(locales.BrowsePicker()).OnClick(func() {
+							go a.pickDirectoryIntoSig(a.newPolicyFolderPathSig)
+						})
+					}
 				})
 			})
-			ui.Row(c).Gap(8).Justify(ui.End).Padding(4, 0, 0, 0).Children(func() {
-				if ui.Button(c, locales.Cancel()).Clicked() {
-					a.addPolicyModalOpen = false
-				}
-				ui.PrimaryButton(c, locales.Apply()).Disabled(strings.TrimSpace(a.newPolicyFolderPath) == "").OnClick(func() {
+		})
+		ui.Row().Style(style.Gap(8), style.Justify(style.End), style.Padding(4, 0, 0, 0)).Children(func() {
+			ui.Button(locales.Cancel()).OnClick(func() {
+				a.addPolicyModalOpen = false
+				a.addPolicyModalOpenSig.Set(false)
+			})
+			ui.PrimaryButton(locales.Apply()).
+				Disabled(func() bool { return strings.TrimSpace(a.newPolicyFolderPathSig.Get()) == "" }).
+				OnClick(func() {
+					_, st := a.activeRepoState()
+					a.newPolicyFolderPath = a.newPolicyFolderPathSig.Peek()
 					tgt := parseTargetKey(filepath.Clean(config.ExpandPath(a.newPolicyFolderPath)), st)
 					a.addPolicyModalOpen = false
+					a.addPolicyModalOpenSig.Set(false)
 					a.policyTargetStr = tgt.String()
 					a.policyLoadedTarget = ""
+					a.loadPolicyTargetAsync(tgt)
+					bumpSig(a.policyDataRevSig)
 				})
-			})
 		})
 	})
 }
@@ -778,6 +837,8 @@ func (a *App) deletePolicyAction(target kopia.SourceInfo) {
 		a.uiUpdate(func() {
 			a.policyTargetStr = "(global)"
 			a.policyLoadedTarget = ""
+			a.loadPolicyTargetAsync(kopia.SourceInfo{})
+			bumpSig(a.policyDataRevSig)
 		})
 		a.toast(locales.PolicyOverrideDeleted(), false)
 	}()
