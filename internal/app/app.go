@@ -1,5 +1,5 @@
 // @scope.file app.core
-// @hash sha256:a6485753a178a5c8
+// @hash sha256:4b20b4583728fa8f
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
@@ -1494,6 +1494,7 @@ func (a *App) View() {
 	})
 
 	p := paletteOf()
+	c.SetMenuPresentation(ui.PopoverMenus)
 	c.Root().Style(style.Background(p.canvas))
 
 	ui.DynamicOn(a.langSig.Get, func(_ string) {

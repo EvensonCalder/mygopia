@@ -10,7 +10,7 @@
 // @ref default kopia.manager sha256:332d271a00525eae
 // @ref default kopia.types sha256:06dd81559d688041
 // @ref default app.cache sha256:6e5e1b91e6872ef4
-// @ref default app.core sha256:a6485753a178a5c8
+// @ref default app.core sha256:4b20b4583728fa8f
 // @ref default app.locale sha256:0ce2d55e5d85d9b3
 // @ref default app.signals sha256:0be1f28dd5b20172
 // @ref default app.theme sha256:a48a3ed3a37a7f99
