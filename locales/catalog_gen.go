@@ -6480,3 +6480,171 @@ func DontAskAgain() string {
 func (msgs Messages) DontAskAgain() string {
 	return Catalog.Format(msgs.locale, "dontAskAgain", nil)
 }
+
+// AiMcpIntegration says "AI / MCP & CLI Integration"
+// in the language the app shows.
+func AiMcpIntegration() string {
+	return i18n.Say(func(l string) string { return In(l).AiMcpIntegration() })
+}
+
+// AiMcpIntegration says "AI / MCP & CLI Integration"
+// in the language of msgs.
+func (msgs Messages) AiMcpIntegration() string {
+	return Catalog.Format(msgs.locale, "aiMcpIntegration", nil)
+}
+
+// McpIntegrationHint says "Connect AI assistants (Claude, Cursor, Antigravity, Codex) via stdio MCP or automate backups with the CLI. Automatica…"
+// in the language the app shows.
+func McpIntegrationHint() string {
+	return i18n.Say(func(l string) string { return In(l).McpIntegrationHint() })
+}
+
+// McpIntegrationHint says "Connect AI assistants (Claude, Cursor, Antigravity, Codex) via stdio MCP or automate backups with the CLI. Automatica…"
+// in the language of msgs.
+func (msgs Messages) McpIntegrationHint() string {
+	return Catalog.Format(msgs.locale, "mcpIntegrationHint", nil)
+}
+
+// CliExecutablePath says "CLI / MCP Executable"
+// in the language the app shows.
+func CliExecutablePath() string {
+	return i18n.Say(func(l string) string { return In(l).CliExecutablePath() })
+}
+
+// CliExecutablePath says "CLI / MCP Executable"
+// in the language of msgs.
+func (msgs Messages) CliExecutablePath() string {
+	return Catalog.Format(msgs.locale, "cliExecutablePath", nil)
+}
+
+// McpAccessMode says "MCP Access Mode"
+// in the language the app shows.
+func McpAccessMode() string {
+	return i18n.Say(func(l string) string { return In(l).McpAccessMode() })
+}
+
+// McpAccessMode says "MCP Access Mode"
+// in the language of msgs.
+func (msgs Messages) McpAccessMode() string {
+	return Catalog.Format(msgs.locale, "mcpAccessMode", nil)
+}
+
+// McpFullAccess says "Full Access"
+// in the language the app shows.
+func McpFullAccess() string {
+	return i18n.Say(func(l string) string { return In(l).McpFullAccess() })
+}
+
+// McpFullAccess says "Full Access"
+// in the language of msgs.
+func (msgs Messages) McpFullAccess() string {
+	return Catalog.Format(msgs.locale, "mcpFullAccess", nil)
+}
+
+// McpReadOnlyMode says "Read-Only"
+// in the language the app shows.
+func McpReadOnlyMode() string {
+	return i18n.Say(func(l string) string { return In(l).McpReadOnlyMode() })
+}
+
+// McpReadOnlyMode says "Read-Only"
+// in the language of msgs.
+func (msgs Messages) McpReadOnlyMode() string {
+	return Catalog.Format(msgs.locale, "mcpReadOnlyMode", nil)
+}
+
+// CopyMcpConfig says "Copy MCP Config"
+// in the language the app shows.
+func CopyMcpConfig() string {
+	return i18n.Say(func(l string) string { return In(l).CopyMcpConfig() })
+}
+
+// CopyMcpConfig says "Copy MCP Config"
+// in the language of msgs.
+func (msgs Messages) CopyMcpConfig() string {
+	return Catalog.Format(msgs.locale, "copyMcpConfig", nil)
+}
+
+// CopyCliPath says "Copy Path"
+// in the language the app shows.
+func CopyCliPath() string {
+	return i18n.Say(func(l string) string { return In(l).CopyCliPath() })
+}
+
+// CopyCliPath says "Copy Path"
+// in the language of msgs.
+func (msgs Messages) CopyCliPath() string {
+	return Catalog.Format(msgs.locale, "copyCliPath", nil)
+}
+
+// CommandPalette says "Command Palette"
+// in the language the app shows.
+func CommandPalette() string {
+	return i18n.Say(func(l string) string { return In(l).CommandPalette() })
+}
+
+// CommandPalette says "Command Palette"
+// in the language of msgs.
+func (msgs Messages) CommandPalette() string {
+	return Catalog.Format(msgs.locale, "commandPalette", nil)
+}
+
+// CommandPalettePlaceholder says "Type a command, view, or repository…"
+// in the language the app shows.
+func CommandPalettePlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).CommandPalettePlaceholder() })
+}
+
+// CommandPalettePlaceholder says "Type a command, view, or repository…"
+// in the language of msgs.
+func (msgs Messages) CommandPalettePlaceholder() string {
+	return Catalog.Format(msgs.locale, "commandPalettePlaceholder", nil)
+}
+
+// CmdSwitchToRepo says "Switch Repository: {name}"
+// in the language the app shows.
+func CmdSwitchToRepo(name string) string {
+	return i18n.Say(func(l string) string { return In(l).CmdSwitchToRepo(name) })
+}
+
+// CmdSwitchToRepo says "Switch Repository: {name}"
+// in the language of msgs.
+func (msgs Messages) CmdSwitchToRepo(name string) string {
+	return Catalog.Format(msgs.locale, "cmdSwitchToRepo", map[string]any{"name": name})
+}
+
+// CmdToggleTheme says "Toggle Light / Dark Appearance"
+// in the language the app shows.
+func CmdToggleTheme() string {
+	return i18n.Say(func(l string) string { return In(l).CmdToggleTheme() })
+}
+
+// CmdToggleTheme says "Toggle Light / Dark Appearance"
+// in the language of msgs.
+func (msgs Messages) CmdToggleTheme() string {
+	return Catalog.Format(msgs.locale, "cmdToggleTheme", nil)
+}
+
+// CmdToggleSidebar says "Toggle Sidebar"
+// in the language the app shows.
+func CmdToggleSidebar() string {
+	return i18n.Say(func(l string) string { return In(l).CmdToggleSidebar() })
+}
+
+// CmdToggleSidebar says "Toggle Sidebar"
+// in the language of msgs.
+func (msgs Messages) CmdToggleSidebar() string {
+	return Catalog.Format(msgs.locale, "cmdToggleSidebar", nil)
+}
+
+// CmdRunQuickMaintenance says "Run Quick Maintenance"
+// in the language the app shows.
+func CmdRunQuickMaintenance() string {
+	return i18n.Say(func(l string) string { return In(l).CmdRunQuickMaintenance() })
+}
+
+// CmdRunQuickMaintenance says "Run Quick Maintenance"
+// in the language of msgs.
+func (msgs Messages) CmdRunQuickMaintenance() string {
+	return Catalog.Format(msgs.locale, "cmdRunQuickMaintenance", nil)
+}

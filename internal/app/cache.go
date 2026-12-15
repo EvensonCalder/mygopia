@@ -1,14 +1,14 @@
 // @scope.file app.cache
-// @hash sha256:9eb1dbc332e75599
+// @hash sha256:071637d041aabb5a
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default golang.org/x/sync@0.25.0
 // @ref default config.store sha256:add1bd0d0a6c1212
 // @ref default index.diff sha256:bffd1e6ac38d6e3a
 // @ref default index.engine sha256:1aea8ec7725d31ae
 // @ref default kopia.client sha256:c1253141ff6ec455
-// @ref default kopia.manager sha256:5cc7c33b888cc501
+// @ref default kopia.manager sha256:8e9544af3ec965fd
 // @ref default kopia.types sha256:06dd81559d688041
-// @ref default app.core sha256:76e1f16f75ab6809
+// @ref default app.core sha256:e985560c484d1728
 // Coalesced singleflight RPC loaders, multi-source snapshot/policy hot caches, upfront >=0.3s cost estimation, and 60fps memoization.
 
 package app
@@ -615,6 +615,17 @@ func (a *App) persistConnectedRepoStatesAsync() {
 
 	if updated {
 		a.flushDiskRepoStateCacheAsync()
+	}
+}
+
+func (a *App) clearDiskRepoStateCache() {
+	path := a.repoStateCachePath()
+	a.cacheMu.Lock()
+	clear(a.diskRepoStates)
+	a.lastDiskRepoCacheJSON = ""
+	a.cacheMu.Unlock()
+	if path != "" {
+		_ = os.Remove(path)
 	}
 }
 

@@ -1,0 +1,132 @@
+package service
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"mygopia/internal/config"
+	"mygopia/internal/index"
+	"mygopia/internal/kopia"
+)
+
+func TestServiceIPCRoundTripSettingsSearchTasksAndDryRunRestore(t *testing.T) {
+	tmp := t.TempDir()
+	cfg := config.DefaultSettings()
+	cfg.Language = config.LangEN
+	cfg.Repositories = []config.RepoProfile{
+		{ID: "repo-1", Name: "Primary Vault", ConfigFile: filepath.Join(tmp, "repo.config"), StorageHint: "filesystem"},
+	}
+	cfg.ActiveRepoID = "repo-1"
+
+	svc, err := New(Options{
+		Version:        "0.4.0-test",
+		UserDataDir:    tmp,
+		CacheDir:       tmp,
+		LogDir:         tmp,
+		Settings:       &cfg,
+		DisableServers: true,
+	})
+	if err != nil {
+		t.Fatalf("New service: %v", err)
+	}
+	defer svc.Close()
+
+	// Seed search catalog & persisted task history
+	svc.indexer.SeedRepo("repo-1", "Primary Vault", []index.SearchItem{
+		{
+			RepoID:         "repo-1",
+			RepoName:       "Primary Vault",
+			Source:         kopia.SourceInfo{UserName: "alex", Host: "mac", Path: "/Users/alex/Docs"},
+			Path:           "Specs/architecture.md",
+			Name:           "architecture.md",
+			Ext:            "md",
+			OnDisk:         true,
+			LatestSize:     4096,
+			Versions:       2,
+			LatestObjectID: "obj-arch-2",
+		},
+	})
+	_ = svc.history.Upsert("repo-1", kopia.TaskInfo{
+		ID:          "task-hist-1",
+		Kind:        "Snapshot",
+		Description: "/Users/alex/Docs",
+		Status:      "SUCCESS",
+		StartTime:   kopia.FlexTime{Time: time.Date(2026, 12, 15, 11, 0, 0, 0, time.UTC)},
+	}, []kopia.TaskLogEntry{
+		{Timestamp: 1700000100, Level: 0, Text: "uploaded 12 files"},
+	})
+
+	// Start real local IPC server (Unix socket on macOS/Linux; bearer-token loopback on Windows)
+	srv, err := StartIPCServer(tmp, svc)
+	if err != nil {
+		t.Fatalf("StartIPCServer: %v", err)
+	}
+	defer srv.Close()
+
+	ctx := context.Background()
+	client, err := DialIPC(ctx, tmp)
+	if err != nil {
+		t.Fatalf("DialIPC: %v", err)
+	}
+	defer client.Close()
+
+	// 1. Status over IPC
+	var st StatusResult
+	if err := client.Call(ctx, "status", RepoRef{}, &st); err != nil {
+		t.Fatalf("IPC status: %v", err)
+	}
+	if st.ActiveRepoID != "repo-1" || st.Version != "0.4.0-test" {
+		t.Fatalf("unexpected status: %+v", st)
+	}
+
+	// 2. Settings update over IPC + disk persistence
+	newTheme := config.ThemeDark
+	var updated SettingsResult
+	if err := client.Call(ctx, "settings.update", SettingsUpdateRequest{Theme: &newTheme}, &updated); err != nil {
+		t.Fatalf("IPC settings.update: %v", err)
+	}
+	if updated.Settings.Theme != config.ThemeDark {
+		t.Fatalf("expected theme=dark, got %q", updated.Settings.Theme)
+	}
+
+	// 3. Search over IPC
+	var searchRes index.Result
+	if err := client.Call(ctx, "search", SearchRequest{Query: "architecture"}, &searchRes); err != nil {
+		t.Fatalf("IPC search: %v", err)
+	}
+	if searchRes.TotalMatched != 1 || searchRes.Items[0].Name != "architecture.md" {
+		t.Fatalf("unexpected search result: %+v", searchRes)
+	}
+
+	// 4. Persisted task list & logs over IPC
+	var tasks []kopia.TaskInfo
+	if err := client.Call(ctx, "task.list", TaskListRequest{}, &tasks); err != nil {
+		t.Fatalf("IPC task.list: %v", err)
+	}
+	if len(tasks) != 1 || tasks[0].ID != "task-hist-1" {
+		t.Fatalf("expected persisted task-hist-1, got %+v", tasks)
+	}
+	var logs []kopia.TaskLogEntry
+	if err := client.Call(ctx, "task.logs", TaskLogsRequest{TaskID: "task-hist-1"}, &logs); err != nil {
+		t.Fatalf("IPC task.logs: %v", err)
+	}
+	if len(logs) != 1 || logs[0].Text != "uploaded 12 files" {
+		t.Fatalf("unexpected task logs: %+v", logs)
+	}
+
+	// 5. Dry-run restore over IPC
+	var restoreRes RestoreResult
+	if err := client.Call(ctx, "restore.start", RestoreRequest{
+		ObjectID:   "obj-arch-2",
+		TargetPath: filepath.Join(tmp, "out"),
+		Mode:       "folder",
+		DryRun:     true,
+	}, &restoreRes); err != nil {
+		t.Fatalf("IPC restore dry-run: %v", err)
+	}
+	if !restoreRes.DryRun || restoreRes.ObjectID != "obj-arch-2" {
+		t.Fatalf("unexpected dry-run restore result: %+v", restoreRes)
+	}
+}

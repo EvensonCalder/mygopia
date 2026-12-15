@@ -536,5 +536,19 @@
   "fdaBannerMessage": "尚未獲得 macOS「完全磁碟取用權」，備份桌面、文件、郵件等受保護目錄時可能遭系統攔截或反覆彈窗。",
   "openSystemSettings": "開啟系統設定",
   "recheckPermission": "重新偵測",
-  "dontAskAgain": "不再提示"
+  "dontAskAgain": "不再提示",
+  "aiMcpIntegration": "AI / MCP 與命令列整合",
+  "mcpIntegrationHint": "透過標準 stdio MCP 讓 AI 助理（Claude、Cursor、Antigravity、Codex）操作 Mygopia，或在終端機使用 CLI 自動化備份。執行桌面端時自動透過本機 IPC 共享即時狀態。",
+  "cliExecutablePath": "CLI / MCP 執行檔路徑",
+  "mcpAccessMode": "MCP 權限模式",
+  "mcpFullAccess": "完整權限",
+  "mcpReadOnlyMode": "唯讀模式",
+  "copyMcpConfig": "複製 MCP 設定",
+  "copyCliPath": "複製路徑",
+  "commandPalette": "命令面板",
+  "commandPalettePlaceholder": "輸入命令、頁面或儲存庫名稱…",
+  "cmdSwitchToRepo": "切換儲存庫：{name}",
+  "cmdToggleTheme": "切換淺色 / 深色外觀",
+  "cmdToggleSidebar": "摺疊 / 展開側邊欄",
+  "cmdRunQuickMaintenance": "執行快速維護"
 }

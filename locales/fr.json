@@ -536,5 +536,19 @@
   "fdaBannerMessage": "L'accès complet au disque macOS n'est pas accordé — la sauvegarde des dossiers protégés (Bureau, Documents, Mail, etc.) peut être bloquée.",
   "openSystemSettings": "Ouvrir Réglages Système",
   "recheckPermission": "Revérifier",
-  "dontAskAgain": "Ne plus demander"
+  "dontAskAgain": "Ne plus demander",
+  "aiMcpIntegration": "Intégration AI / MCP & CLI",
+  "mcpIntegrationHint": "Connectez vos assistants IA (Claude, Cursor, Antigravity, Codex) via stdio MCP ou automatisez vos sauvegardes en CLI. Partage automatiquement la session bureau via IPC local.",
+  "cliExecutablePath": "Exécutable CLI / MCP",
+  "mcpAccessMode": "Mode d'accès MCP",
+  "mcpFullAccess": "Accès complet",
+  "mcpReadOnlyMode": "Lecture seule",
+  "copyMcpConfig": "Copier la config MCP",
+  "copyCliPath": "Copier le chemin",
+  "commandPalette": "Palette de commandes",
+  "commandPalettePlaceholder": "Saisissez une commande, une vue ou un dépôt…",
+  "cmdSwitchToRepo": "Changer de dépôt : {name}",
+  "cmdToggleTheme": "Basculer thème clair / sombre",
+  "cmdToggleSidebar": "Afficher / masquer la barre latérale",
+  "cmdRunQuickMaintenance": "Lancer la maintenance rapide"
 }

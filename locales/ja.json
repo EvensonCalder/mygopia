@@ -536,5 +536,19 @@
   "fdaBannerMessage": "macOS の「フルディスクアクセス」が許可されていないため、デスクトップ・書類・メールなどの保護フォルダのバックアップが制限される場合があります。",
   "openSystemSettings": "システム設定を開く",
   "recheckPermission": "再確認",
-  "dontAskAgain": "今後表示しない"
+  "dontAskAgain": "今後表示しない",
+  "aiMcpIntegration": "AI / MCP & CLI 連携",
+  "mcpIntegrationHint": "stdio MCP 経由で AI アシスタント（Claude、Cursor、Antigravity、Codex）と連携したり、CLI でバックアップを自動化できます。デスクトップ起動中はローカル IPC で状態を共有します。",
+  "cliExecutablePath": "CLI / MCP 実行ファイル",
+  "mcpAccessMode": "MCP アクセスモード",
+  "mcpFullAccess": "フルアクセス",
+  "mcpReadOnlyMode": "読み取り専用",
+  "copyMcpConfig": "MCP 設定をコピー",
+  "copyCliPath": "パスをコピー",
+  "commandPalette": "コマンドパレット",
+  "commandPalettePlaceholder": "コマンド、画面、リポジトリを入力…",
+  "cmdSwitchToRepo": "リポジトリ切替: {name}",
+  "cmdToggleTheme": "ライト / ダーク外観を切替",
+  "cmdToggleSidebar": "サイドバーの開閉",
+  "cmdRunQuickMaintenance": "クイックメンテナンスを実行"
 }

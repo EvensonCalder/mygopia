@@ -536,5 +536,19 @@
   "fdaBannerMessage": "No se ha concedido el Acceso total al disco en macOS: las copias de carpetas protegidas (Escritorio, Documentos, Mail, etc.) pueden bloquearse.",
   "openSystemSettings": "Abrir Ajustes del Sistema",
   "recheckPermission": "Comprobar de nuevo",
-  "dontAskAgain": "No volver a preguntar"
+  "dontAskAgain": "No volver a preguntar",
+  "aiMcpIntegration": "Integración AI / MCP y CLI",
+  "mcpIntegrationHint": "Conecta asistentes de IA (Claude, Cursor, Antigravity, Codex) mediante stdio MCP o automatiza copias desde la CLI. Comparte automáticamente la sesión de escritorio vía IPC local.",
+  "cliExecutablePath": "Ejecutable CLI / MCP",
+  "mcpAccessMode": "Modo de acceso MCP",
+  "mcpFullAccess": "Acceso completo",
+  "mcpReadOnlyMode": "Solo lectura",
+  "copyMcpConfig": "Copiar config MCP",
+  "copyCliPath": "Copiar ruta",
+  "commandPalette": "Paleta de comandos",
+  "commandPalettePlaceholder": "Escribe un comando, vista o repositorio…",
+  "cmdSwitchToRepo": "Cambiar repositorio: {name}",
+  "cmdToggleTheme": "Alternar apariencia clara / oscura",
+  "cmdToggleSidebar": "Mostrar / ocultar barra lateral",
+  "cmdRunQuickMaintenance": "Ejecutar mantenimiento rápido"
 }

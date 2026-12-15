@@ -1,5 +1,5 @@
 // @scope.file app.core
-// @hash sha256:76e1f16f75ab6809
+// @hash sha256:e985560c484d1728
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
@@ -7,14 +7,17 @@
 // @ref default config.store sha256:add1bd0d0a6c1212
 // @ref default index.engine sha256:1aea8ec7725d31ae
 // @ref default kopia.client sha256:c1253141ff6ec455
-// @ref default kopia.manager sha256:5cc7c33b888cc501
+// @ref default kopia.manager sha256:8e9544af3ec965fd
 // @ref default kopia.types sha256:06dd81559d688041
-// @ref default app.cache sha256:9eb1dbc332e75599
+// @ref default app.cache sha256:071637d041aabb5a
+// @ref default app.command_palette sha256:0b3928f681c87427
+// @ref default service.core sha256:e4b047b10874154b
+// @ref default service.ipc sha256:f357927c16d1dbc3
 // @ref default app.fda_darwin sha256:ed322570bf45fcfc
 // @ref default app.fda_other sha256:4d634706dad1b06e
 // @ref default app.icons sha256:639721f195807998
 // @ref default app.locale sha256:0ce2d55e5d85d9b3
-// @ref default app.signals sha256:80985690505a8503
+// @ref default app.signals sha256:97e939efffd20a9f
 // @ref default app.theme sha256:4dcb782a392be18d
 // @ref default app.view_backups sha256:8eb3e2d53a0e5e1b
 // @ref default app.view_connect sha256:09aab3e63b0eb131
@@ -22,7 +25,7 @@
 // @ref default app.view_policies sha256:a1508ddf3101c100
 // @ref default app.view_search sha256:ce9aefb500a4869a
 // @ref default app.view_snapshots sha256:1ea6208991e5b279
-// @ref default app.view_tasks_repo_settings sha256:1f307c70f66f947a
+// @ref default app.view_tasks_repo_settings sha256:17b60e24ac96b9ad
 // Root retained signal-driven desktop application controller, window/tray lifecycle, and two-phase repository refresh.
 
 package app
@@ -52,6 +55,7 @@ import (
 	"mygopia/internal/config"
 	"mygopia/internal/index"
 	"mygopia/internal/kopia"
+	"mygopia/internal/service"
 	"mygopia/locales"
 )
 
@@ -91,9 +95,11 @@ type App struct {
 	preferredLangs []string
 	desktopRunning bool
 
-	settings config.Settings
-	manager  *kopia.Manager
-	indexer  *index.Engine
+	settings  config.Settings
+	manager   *kopia.Manager
+	indexer   *index.Engine
+	ipcSvc    *service.Service
+	ipcServer *service.IPCServer
 
 	window      *mygo.Window
 	winAtom     atomic.Pointer[mygo.Window]
@@ -403,6 +409,9 @@ func New(opts Options) *App {
 			a.showDesktopNotification(repoName, payload)
 		})
 		a.manager.SetRcloneBinary(a.detectedRclone)
+		if opts.UserDataDir != "" {
+			a.manager.SetTaskHistoryDir(filepath.Join(opts.UserDataDir, "task_history"))
+		}
 		a.manager.SyncProfiles(a.settings.Repositories)
 	}
 
@@ -520,8 +529,14 @@ func RunDesktop() error {
 	})
 	mygo.App.OnDidBecomeActive(func() {
 		mygo.ClearNotifications()
+		if runtime.GOOS == "darwin" {
+			app.fdaGrantedSig.Set(checkFullDiskAccess())
+		}
 	})
 	mygo.App.OnQuit(func() {
+		if app.ipcServer != nil {
+			_ = app.ipcServer.Close()
+		}
 		if app.manager != nil {
 			app.manager.Shutdown()
 		}
@@ -604,6 +619,45 @@ func RunDesktop() error {
 
 		if app.settings.ActiveRepoID != "" {
 			app.activateRepo(app.settings.ActiveRepoID)
+		}
+
+		// Start single-user local IPC server so CLI & MCP automatically share this live GUI session.
+		if svc, err := service.New(service.Options{
+			Version:     AppVersion,
+			UserDataDir: userDataDir,
+			CacheDir:    cacheDir,
+			LogDir:      logDir,
+			Settings:    &app.settings,
+			Manager:     app.manager,
+			Indexer:     app.indexer,
+			OnSettingsChange: func(nextCfg config.Settings) {
+				app.uiUpdate(func() {
+					app.settings = nextCfg
+					app.syncSettingsDraft()
+					app.applyAppearanceImmediately()
+					app.fdaDismissedSig.Set(nextCfg.DismissFDAPrompt)
+					bumpSig(app.settingsRevSig)
+				})
+			},
+			OnRepoActivated: func(repoID string) {
+				app.uiUpdate(func() {
+					app.activateRepo(repoID)
+				})
+			},
+			OnStateMutated: func() {
+				app.uiUpdate(func() {
+					app.searchDirty = true
+					bumpSig(app.snapDataRevSig)
+					bumpSig(app.diffDataRevSig)
+					bumpSig(app.searchDataRevSig)
+					bumpSig(app.policyDataRevSig)
+				})
+			},
+		}); err == nil {
+			app.ipcSvc = svc
+			if srv, err := service.StartIPCServer(userDataDir, svc); err == nil {
+				app.ipcServer = srv
+			}
 		}
 	})
 
@@ -1515,7 +1569,12 @@ func (a *App) View() {
 	}
 	ui.Shortcut(ui.Cmd, ui.Key3, focusSearch)
 	ui.Shortcut(ui.Cmd, ui.KeyF, focusSearch)
-	ui.Shortcut(ui.Cmd, ui.KeyK, focusSearch)
+	ui.Shortcut(ui.Cmd, ui.KeyK, func() {
+		a.openCommandPalette()
+	})
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyP, func() {
+		a.openCommandPalette()
+	})
 	ui.Shortcut(ui.Cmd, ui.Key4, func() {
 		a.switchNavTo(navDiff)
 	})
@@ -1575,11 +1634,12 @@ func (a *App) View() {
 				Style(style.Width(style.Fill), style.Height(style.Fill))
 		})
 
-		// Shared Modals
+		// Shared Modals & Command Palette
 		a.renderConnectModal()
 		a.renderAddSourceModal()
 		a.renderSnapshotModals()
 		a.renderPolicyModals()
+		a.renderCommandPalette()
 	})
 }
 
@@ -2012,6 +2072,23 @@ func (a *App) renderTopToolbar(fullWindowSpan bool) {
 				prof, st := a.activeRepoState()
 				spinning, _ := a.activeRefreshStatus(prof, st)
 				return spinning
+			})
+
+			cmdHint := "⌘K"
+			if runtime.GOOS != "darwin" {
+				cmdHint = "Ctrl+K"
+			}
+			cmdBtn := ui.Button("").Key("toolbar-cmd-btn").
+				Label(locales.CommandPalette()).
+				Tooltip(locales.CommandPalette() + modShortcutHint("K")).
+				TooltipPlacement(ui.Placement{Side: ui.SideBottom, Offset: 6}).
+				Style(style.Padding(4, 8, 5, 8), style.Gap(5), style.Align(style.Center)).
+				Children(func() {
+					ui.Icon(iconSearch).Style(style.FontSize(12.5), style.TextColor(p.muted))
+					ui.Text(cmdHint).Style(style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.muted), style.SingleLine(true))
+				})
+			cmdBtn.OnClick(func() {
+				a.openCommandPalette()
 			})
 
 			refreshBtn := ui.Button("").Key("toolbar-refresh-btn").

@@ -1708,6 +1708,43 @@ func TestAllSubtabsModalsAndInteractiveFlows(t *testing.T) {
 	saveTestPNG(t, "extra_16_sidebar_repo_popover_menu", tt)
 	tt.Key(0, ui.KeyEscape)
 
+	// 6d. Command Palette (Cmd+K) visual check & fuzzy search filtering
+	a.openCommandPalette()
+	tt.Frame()
+	if !tt.HasText("命令面板") || !tt.HasText("⌘1") || !tt.HasText("⌘R") {
+		t.Fatalf("expected Command Palette navigation & shortcut badges, got: %v", tt.Texts())
+	}
+	saveTestPNG(t, "extra_20_command_palette_zh_dark", tt)
+	a.cmdPalette.Query.Set("mcp")
+	tt.Frame()
+	if !tt.HasText("复制 MCP 配置") {
+		t.Fatalf("expected fuzzy query 'mcp' to match 复制 MCP 配置, got: %v", tt.Texts())
+	}
+	a.cmdPalette.Query.Set("Offsite")
+	tt.Frame()
+	if !tt.HasText("切换仓库：Offsite B2") {
+		t.Fatalf("expected fuzzy query 'Offsite' to match repo switcher, got: %v", tt.Texts())
+	}
+	a.cmdPalette.Open.Set(false)
+	a.switchNavTo(navSettings)
+	tt.Frame()
+
+	// 6e. Settings AI / MCP Integration card (full access vs read-only toggle)
+	if !tt.HasText("AI / MCP 与命令行集成") || !tt.HasText("复制 MCP 配置") {
+		t.Fatalf("expected Settings AI/MCP Integration card, got: %v", tt.Texts())
+	}
+	a.mcpReadOnlySig.Set(true)
+	tt.Frame()
+	if !strings.Contains(buildMCPConfigJSON(true), "--read-only") {
+		t.Fatalf("expected --read-only in MCP config JSON when toggled")
+	}
+	// Scroll Settings view down so AI/MCP card is visible in screenshot
+	tt.Scroll(ui.Point{X: 620, Y: 400}, 0, 900)
+	tt.Frame()
+	saveTestPNG(t, "extra_22_settings_mcp_card_zh_dark", tt)
+	a.mcpReadOnlySig.Set(false)
+	tt.Frame()
+
 	assertReactiveClean(t, tt)
 	a.desktopRunning = false
 

@@ -536,5 +536,19 @@
   "fdaBannerMessage": "macOS-Festplattenvollzugriff ist nicht erteilt — das Sichern geschützter Ordner (Schreibtisch, Dokumente, Mail usw.) kann blockiert werden.",
   "openSystemSettings": "Systemeinstellungen öffnen",
   "recheckPermission": "Erneut prüfen",
-  "dontAskAgain": "Nicht mehr fragen"
+  "dontAskAgain": "Nicht mehr fragen",
+  "aiMcpIntegration": "AI / MCP & CLI-Integration",
+  "mcpIntegrationHint": "Verbinden Sie KI-Assistenten (Claude, Cursor, Antigravity, Codex) per stdio-MCP oder automatisieren Sie Backups per CLI. Teilt automatisch die laufende Desktop-Sitzung über lokales IPC.",
+  "cliExecutablePath": "CLI- / MCP-Programm",
+  "mcpAccessMode": "MCP-Zugriffsmodus",
+  "mcpFullAccess": "Vollzugriff",
+  "mcpReadOnlyMode": "Nur Lesen",
+  "copyMcpConfig": "MCP-Konfig kopieren",
+  "copyCliPath": "Pfad kopieren",
+  "commandPalette": "Befehlspalette",
+  "commandPalettePlaceholder": "Befehl, Ansicht oder Repository eingeben…",
+  "cmdSwitchToRepo": "Repository wechseln: {name}",
+  "cmdToggleTheme": "Hell- / Dunkelmodus umschalten",
+  "cmdToggleSidebar": "Seitenleiste umschalten",
+  "cmdRunQuickMaintenance": "Schnellwartung ausführen"
 }

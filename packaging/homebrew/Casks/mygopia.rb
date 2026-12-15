@@ -16,6 +16,7 @@ cask "mygopia" do
   depends_on macos: :monterey
 
   app "Mygopia.app"
+  binary "#{appdir}/Mygopia.app/Contents/MacOS/Mygopia", target: "mygopia"
 
   zap trash: [
     "~/Library/Application Support/io.github.evensoncalder.mygopia",

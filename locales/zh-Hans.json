@@ -536,5 +536,19 @@
   "fdaBannerMessage": "未获得 macOS「完全磁盘访问权限」，备份桌面、文稿、邮件等受保护目录时可能被系统拦截或反复弹窗。",
   "openSystemSettings": "前往系统设置",
   "recheckPermission": "重新检测",
-  "dontAskAgain": "不再提示"
+  "dontAskAgain": "不再提示",
+  "aiMcpIntegration": "AI / MCP 与命令行集成",
+  "mcpIntegrationHint": "通过标准 stdio MCP 让 AI 助手（Claude、Cursor、Antigravity、Codex）直接操作 Mygopia，或在终端使用 CLI 自动化备份。运行桌面端时自动经由本地 IPC 共享实时状态。",
+  "cliExecutablePath": "CLI / MCP 可执行路径",
+  "mcpAccessMode": "MCP 权限模式",
+  "mcpFullAccess": "完整权限",
+  "mcpReadOnlyMode": "只读模式",
+  "copyMcpConfig": "复制 MCP 配置",
+  "copyCliPath": "复制路径",
+  "commandPalette": "命令面板",
+  "commandPalettePlaceholder": "输入命令、页面或仓库名称…",
+  "cmdSwitchToRepo": "切换仓库：{name}",
+  "cmdToggleTheme": "切换浅色 / 深色外观",
+  "cmdToggleSidebar": "折叠 / 展开侧边栏",
+  "cmdRunQuickMaintenance": "运行快速维护"
 }

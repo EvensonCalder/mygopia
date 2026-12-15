@@ -1,5 +1,5 @@
 // @scope.file app.view_tasks_repo_settings
-// @hash sha256:1f307c70f66f947a
+// @hash sha256:17b60e24ac96b9ad
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
@@ -7,14 +7,15 @@
 // @ref default index.engine sha256:1aea8ec7725d31ae
 // @ref default kopia.cli sha256:f11fd6c9a799ad7e
 // @ref default kopia.client sha256:c1253141ff6ec455
-// @ref default kopia.manager sha256:5cc7c33b888cc501
+// @ref default kopia.manager sha256:8e9544af3ec965fd
 // @ref default kopia.types sha256:06dd81559d688041
-// @ref default app.cache sha256:9eb1dbc332e75599
+// @ref default app.cache sha256:071637d041aabb5a
+// @ref default app.command_palette sha256:0b3928f681c87427
 // @ref default app.fda_darwin sha256:ed322570bf45fcfc
 // @ref default app.fda_other sha256:4d634706dad1b06e
-// @ref default app.core sha256:76e1f16f75ab6809
+// @ref default app.core sha256:e985560c484d1728
 // @ref default app.locale sha256:0ce2d55e5d85d9b3
-// @ref default app.signals sha256:80985690505a8503
+// @ref default app.signals sha256:97e939efffd20a9f
 // @ref default app.theme sha256:4dcb782a392be18d
 // @ref default app.view_connect sha256:09aab3e63b0eb131
 // @ref default app.view_diff sha256:ba494c208a5ff0aa
@@ -260,11 +261,7 @@ func (a *App) loadTaskLogsAsync(taskID string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		cli, err := a.manager.ClientFor(ctx, repoID)
-		if err != nil {
-			return
-		}
-		logs, err := cli.GetTaskLogs(ctx, taskID)
+		logs, err := a.manager.TaskLogs(ctx, repoID, taskID)
 		if err == nil {
 			a.uiUpdate(func() {
 				if a.selectedTaskID == taskID {
@@ -1253,6 +1250,7 @@ func (a *App) renderSettingsView() {
 								if a.indexer != nil {
 									_ = a.indexer.ClearDiskCache()
 								}
+								a.clearDiskRepoStateCache()
 								a.trimCachesForBackground()
 								a.searchDirty = true
 								a.refreshSettingsCacheUsage(true)
@@ -1363,6 +1361,64 @@ func (a *App) renderSettingsView() {
 						}
 						c.Toast(locales.SettingsSaved())
 					})
+				})
+			})
+
+			// AI / MCP & CLI Integration
+			card(func() {
+				initMCPMode := 0
+				if a.mcpReadOnlySig.Peek() {
+					initMCPMode = 1
+				}
+				mcpModeSegSig := ui.NewSignal(initMCPMode)
+				watchChange(mcpModeSegSig.Get, func(v, _ int) {
+					a.mcpReadOnlySig.Set(v == 1)
+				})
+				watchChange(a.mcpReadOnlySig.Get, func(ro, _ bool) {
+					want := 0
+					if ro {
+						want = 1
+					}
+					if mcpModeSegSig.Peek() != want {
+						mcpModeSegSig.Set(want)
+					}
+				})
+
+				ui.Text(locales.AiMcpIntegration()).Style(s.FontSize(14), s.FontWeight(600))
+				ui.Text(locales.McpIntegrationHint()).Style(s.FontSize(12), s.TextColor(p.muted))
+
+				cliPath := resolveCLIExecutablePath()
+				ui.Row().Style(s.Align(s.Center), s.Wrap(true), s.Gap(8)).Children(func() {
+					ui.Text(locales.CliExecutablePath()).Style(s.FontSize(12.5), s.TextColor(p.muted), s.NoShrink(true))
+					ui.Text(cliPath).Tooltip(cliPath).Selectable().Style(s.Font("monospace"), s.FontSize(11.5), s.Grow(1), s.SingleLine(true))
+					compactButton(locales.CopyCliPath()).Key("set-copy-cli-path").OnClick(func() {
+						if a.desktopRunning {
+							mygo.Clipboard.WriteText(cliPath)
+						}
+						a.toast(locales.CopiedToClipboard(), false)
+					})
+				})
+
+				ui.Row().Style(s.Align(s.Center), s.Wrap(true), s.Gap(8)).Children(func() {
+					ui.Text(locales.McpAccessMode()).Style(s.FontSize(12.5), s.TextColor(p.muted), s.NoShrink(true))
+					ui.Segmented(mcpModeSegSig, locales.McpFullAccess(), locales.McpReadOnlyMode()).Key("set-mcp-mode")
+					ui.Spacer()
+					compactPrimaryButton(locales.CopyMcpConfig()).Key("set-copy-mcp-cfg").OnClick(func() {
+						cfgJSON := buildMCPConfigJSON(a.mcpReadOnlySig.Peek())
+						if a.desktopRunning {
+							mygo.Clipboard.WriteText(cfgJSON)
+						}
+						a.toast(locales.CopiedToClipboard(), false)
+					})
+				})
+
+				ui.Box().Style(
+					s.Padding(10, 12), s.Radius(7),
+					s.Background(p.subtleBg), s.BorderWidth(1), s.BorderColor(p.borderSoft),
+				).Children(func() {
+					ui.Text(func() string {
+						return buildMCPConfigJSON(a.mcpReadOnlySig.Get())
+					}).Selectable().Style(s.Font("monospace"), s.FontSize(11.5), s.TextColor(p.text))
 				})
 			})
 

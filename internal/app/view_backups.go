@@ -6,11 +6,11 @@
 // @ref default config.store sha256:add1bd0d0a6c1212
 // @ref default index.engine sha256:1aea8ec7725d31ae
 // @ref default kopia.client sha256:c1253141ff6ec455
-// @ref default kopia.manager sha256:5cc7c33b888cc501
+// @ref default kopia.manager sha256:8e9544af3ec965fd
 // @ref default kopia.types sha256:06dd81559d688041
-// @ref default app.cache sha256:9eb1dbc332e75599
-// @ref default app.core sha256:76e1f16f75ab6809
-// @ref default app.signals sha256:80985690505a8503
+// @ref default app.cache sha256:071637d041aabb5a
+// @ref default app.core sha256:e985560c484d1728
+// @ref default app.signals sha256:97e939efffd20a9f
 // @ref default app.theme sha256:4dcb782a392be18d
 // @ref default app.view_connect sha256:09aab3e63b0eb131
 // @ref default app.view_diff sha256:ba494c208a5ff0aa

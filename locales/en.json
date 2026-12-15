@@ -536,5 +536,19 @@
   "fdaBannerMessage": "macOS Full Disk Access is not granted — backing up protected folders (Desktop, Documents, Mail, etc.) may be blocked or prompt repeatedly.",
   "openSystemSettings": "Open System Settings",
   "recheckPermission": "Re-check",
-  "dontAskAgain": "Don't ask again"
+  "dontAskAgain": "Don't ask again",
+  "aiMcpIntegration": "AI / MCP & CLI Integration",
+  "mcpIntegrationHint": "Connect AI assistants (Claude, Cursor, Antigravity, Codex) via stdio MCP or automate backups with the CLI. Automatically shares the running desktop session over local IPC.",
+  "cliExecutablePath": "CLI / MCP Executable",
+  "mcpAccessMode": "MCP Access Mode",
+  "mcpFullAccess": "Full Access",
+  "mcpReadOnlyMode": "Read-Only",
+  "copyMcpConfig": "Copy MCP Config",
+  "copyCliPath": "Copy Path",
+  "commandPalette": "Command Palette",
+  "commandPalettePlaceholder": "Type a command, view, or repository…",
+  "cmdSwitchToRepo": "Switch Repository: {name}",
+  "cmdToggleTheme": "Toggle Light / Dark Appearance",
+  "cmdToggleSidebar": "Toggle Sidebar",
+  "cmdRunQuickMaintenance": "Run Quick Maintenance"
 }

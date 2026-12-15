@@ -1,10 +1,11 @@
 // @scope.file kopia.manager
-// @hash sha256:5cc7c33b888cc501
+// @hash sha256:8e9544af3ec965fd
 // @implements spec.kopia_engine sha256:44f993b3db7e5386
 // @ref default config.store sha256:add1bd0d0a6c1212
 // @ref default kopia.cli sha256:f11fd6c9a799ad7e
 // @ref default kopia.client sha256:c1253141ff6ec455
 // @ref default kopia.server sha256:283407c82903e997
+// @ref default kopia.task_history sha256:ef3b7dfb49128887
 // @ref default kopia.types sha256:06dd81559d688041
 // Multi-repository Kopia server lifecycle coordinator and background state poller.
 
@@ -104,6 +105,7 @@ type Manager struct {
 	kopiaBin  string
 	rcloneBin string
 	logDir    string
+	history   *TaskHistoryStore
 	repos     map[string]*managedRepo
 	order     []string
 	onChange  func()
@@ -159,6 +161,61 @@ func (m *Manager) SetRcloneBinary(bin string) {
 	m.mu.Unlock()
 }
 
+// SetTaskHistoryDir enables persistent disk-backed task & log history across restarts.
+func (m *Manager) SetTaskHistoryDir(dir string) {
+	store := NewTaskHistoryStore(dir)
+	m.mu.Lock()
+	m.history = store
+	for id, mr := range m.repos {
+		mr.mu.Lock()
+		mr.state.Tasks = store.MergeWithLive(id, mr.state.Tasks)
+		mr.mu.Unlock()
+	}
+	m.mu.Unlock()
+	m.notifyChange()
+}
+
+// TaskLogs returns log entries for taskID in repoID from the running server if available,
+// seamlessly falling back to persisted disk history when offline or after restarts.
+func (m *Manager) TaskLogs(ctx context.Context, repoID, taskID string) ([]TaskLogEntry, error) {
+	if repoID == "" || taskID == "" {
+		return nil, nil
+	}
+	m.mu.RLock()
+	hist := m.history
+	m.mu.RUnlock()
+
+	if mr := m.getManaged(repoID); mr != nil {
+		runner := mr.runnerRef()
+		if cli := runner.Client(); cli != nil && runner.Running() {
+			if logs, err := cli.GetTaskLogs(ctx, taskID); err == nil && len(logs) > 0 {
+				if hist != nil {
+					mr.mu.RLock()
+					var match *TaskInfo
+					for i := range mr.state.Tasks {
+						if mr.state.Tasks[i].ID == taskID {
+							cp := mr.state.Tasks[i]
+							match = &cp
+							break
+						}
+					}
+					mr.mu.RUnlock()
+					if match != nil && ShouldPersistTask(*match) {
+						_ = hist.Upsert(repoID, *match, logs)
+					}
+				}
+				return logs, nil
+			}
+		}
+	}
+	if hist != nil {
+		if logs, ok := hist.Logs(repoID, taskID); ok {
+			return logs, nil
+		}
+	}
+	return nil, nil
+}
+
 // SyncProfiles registers/updates the set of repository profiles managed by the app.
 func (m *Manager) SyncProfiles(profiles []config.RepoProfile) {
 	m.mu.Lock()
@@ -201,11 +258,16 @@ func (m *Manager) SyncProfiles(profiles []config.RepoProfile) {
 			existing.mu.Unlock()
 			continue
 		}
+		var initTasks []TaskInfo
+		if m.history != nil {
+			initTasks = m.history.MergeWithLive(p.ID, nil)
+		}
 		mr := &managedRepo{
 			profile: p,
 			cli:     CLIHelper{KopiaBin: m.kopiaBin, RcloneBin: m.rcloneBin, ConfigFile: p.ConfigFile},
 			state: RepoSnapshotState{
 				Profile: p,
+				Tasks:   initTasks,
 			},
 		}
 		mr.runner = newRunnerFor(mr, p.ConfigFile)
@@ -450,12 +512,20 @@ func (m *Manager) refreshRepoLocked(ctx context.Context, mr *managedRepo, includ
 	}
 
 	mr.mu.Lock()
+	repoID := mr.profile.ID
 	mr.state.ServerRunning = runner.Running()
 	mr.state.ServerAddress = runner.Address()
 	mr.state.ServerLogs = runner.Logs()
 	mr.state.Status = status
+	m.mu.RLock()
+	hist := m.history
+	m.mu.RUnlock()
 	if tasksErr == nil {
-		mr.state.Tasks = tasks
+		if hist != nil {
+			mr.state.Tasks = hist.MergeWithLive(repoID, tasks)
+		} else {
+			mr.state.Tasks = tasks
+		}
 	}
 	mr.state.LastError = ""
 	mr.state.LastUpdated = time.Now()
@@ -492,6 +562,25 @@ func (m *Manager) refreshRepoLocked(ctx context.Context, mr *managedRepo, includ
 		mr.state.Mounts = nil
 	}
 	mr.mu.Unlock()
+	if tasksErr == nil && hist != nil && repoID != "" {
+		for _, t := range tasks {
+			if !ShouldPersistTask(t) {
+				continue
+			}
+			_ = hist.Upsert(repoID, t, nil)
+			if hist.NeedsLogCapture(repoID, t) {
+				tCopy := t
+				go func(rid string, tk TaskInfo, c *Client, h *TaskHistoryStore) {
+					defer h.ReleaseLogCapture(rid, tk.ID)
+					lctx, lcancel := context.WithTimeout(m.ctx, 8*time.Second)
+					defer lcancel()
+					if logs, err := c.GetTaskLogs(lctx, tk.ID); err == nil && len(logs) > 0 {
+						_ = h.Upsert(rid, tk, logs)
+					}
+				}(repoID, tCopy, cli, hist)
+			}
+		}
+	}
 	m.notifyChange()
 }
 
@@ -537,13 +626,20 @@ func (m *Manager) StopRepo(repoID string) {
 		return
 	}
 	mr.runnerRef().Stop()
+	m.mu.RLock()
+	hist := m.history
+	m.mu.RUnlock()
 	mr.mu.Lock()
 	mr.state.ServerRunning = false
 	mr.state.Status = nil
 	mr.state.Sources = nil
 	mr.state.Policies = nil
 	mr.state.Mounts = nil
-	mr.state.Tasks = nil
+	if hist != nil {
+		mr.state.Tasks = hist.MergeWithLive(repoID, nil)
+	} else {
+		mr.state.Tasks = nil
+	}
 	mr.mu.Unlock()
 	m.notifyChange()
 }

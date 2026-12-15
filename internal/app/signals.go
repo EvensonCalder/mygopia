@@ -1,9 +1,9 @@
 // @scope.file app.signals
-// @hash sha256:80985690505a8503
+// @hash sha256:97e939efffd20a9f
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
-// @ref default app.core sha256:76e1f16f75ab6809
+// @ref default app.core sha256:e985560c484d1728
 // @ref default app.locale sha256:0ce2d55e5d85d9b3
 // Reactive MyGo 1.0 signal registry, change-only watch helpers, form field bindings, and async file/directory pickers.
 
@@ -14,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/command"
 )
 
 type toastEvent struct {
@@ -40,6 +41,8 @@ type appSignals struct {
 	toastSig            *ui.Signal[toastEvent]
 	fdaGrantedSig       *ui.Signal[bool]
 	fdaDismissedSig     *ui.Signal[bool]
+	mcpReadOnlySig      *ui.Signal[bool]
+	cmdPalette          *command.State
 	toastSeq            uint64
 
 	// Modals
@@ -156,6 +159,10 @@ func (a *App) initSignals() {
 	a.toastSig = ui.NewSignal(toastEvent{})
 	a.fdaGrantedSig = ui.NewSignal(true)
 	a.fdaDismissedSig = ui.NewSignal(a.settings.DismissFDAPrompt)
+	a.mcpReadOnlySig = ui.NewSignal(false)
+	a.cmdPalette = command.NewState()
+	a.cmdPalette.Width = 540
+	a.cmdPalette.Height = 320
 
 	a.connectModalOpenSig = ui.NewSignal(false)
 	a.connectRevSig = ui.NewSignal(uint64(0))
