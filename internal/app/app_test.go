@@ -1711,8 +1711,10 @@ func TestAllSubtabsModalsAndInteractiveFlows(t *testing.T) {
 	// 6d. Command Palette (Cmd+K) visual check & fuzzy search filtering
 	a.openCommandPalette()
 	tt.Frame()
-	if !tt.HasText("命令面板") || !tt.HasText("⌘1") || !tt.HasText("⌘R") {
-		t.Fatalf("expected Command Palette navigation & shortcut badges, got: %v", tt.Texts())
+	wantKey1 := ui.ShortcutText(ui.Cmd, ui.Key1)
+	wantKeyR := ui.ShortcutText(ui.Cmd, ui.KeyR)
+	if !tt.HasText("命令面板") || !tt.HasText(wantKey1) || !tt.HasText(wantKeyR) {
+		t.Fatalf("expected Command Palette navigation & shortcut badges (%q, %q), got: %v", wantKey1, wantKeyR, tt.Texts())
 	}
 	saveTestPNG(t, "extra_20_command_palette_zh_dark", tt)
 	a.cmdPalette.Query.Set("mcp")
