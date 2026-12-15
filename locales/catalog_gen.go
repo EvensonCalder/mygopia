@@ -6589,13 +6589,13 @@ func (msgs Messages) CommandPalette() string {
 	return Catalog.Format(msgs.locale, "commandPalette", nil)
 }
 
-// CommandPalettePlaceholder says "Type a command, view, or repository…"
+// CommandPalettePlaceholder says "Search commands, views, or backed-up files (Enter for Global Search)…"
 // in the language the app shows.
 func CommandPalettePlaceholder() string {
 	return i18n.Say(func(l string) string { return In(l).CommandPalettePlaceholder() })
 }
 
-// CommandPalettePlaceholder says "Type a command, view, or repository…"
+// CommandPalettePlaceholder says "Search commands, views, or backed-up files (Enter for Global Search)…"
 // in the language of msgs.
 func (msgs Messages) CommandPalettePlaceholder() string {
 	return Catalog.Format(msgs.locale, "commandPalettePlaceholder", nil)
@@ -6647,4 +6647,28 @@ func CmdRunQuickMaintenance() string {
 // in the language of msgs.
 func (msgs Messages) CmdRunQuickMaintenance() string {
 	return Catalog.Format(msgs.locale, "cmdRunQuickMaintenance", nil)
+}
+
+// CmdGlobalSearchFor says "Search snapshots for \"{query}\""
+// in the language the app shows.
+func CmdGlobalSearchFor(query string) string {
+	return i18n.Say(func(l string) string { return In(l).CmdGlobalSearchFor(query) })
+}
+
+// CmdGlobalSearchFor says "Search snapshots for \"{query}\""
+// in the language of msgs.
+func (msgs Messages) CmdGlobalSearchFor(query string) string {
+	return Catalog.Format(msgs.locale, "cmdGlobalSearchFor", map[string]any{"query": query})
+}
+
+// CmdGlobalSearchHint says "Press Enter to jump to Global Search and inspect matching files"
+// in the language the app shows.
+func CmdGlobalSearchHint() string {
+	return i18n.Say(func(l string) string { return In(l).CmdGlobalSearchHint() })
+}
+
+// CmdGlobalSearchHint says "Press Enter to jump to Global Search and inspect matching files"
+// in the language of msgs.
+func (msgs Messages) CmdGlobalSearchHint() string {
+	return Catalog.Format(msgs.locale, "cmdGlobalSearchHint", nil)
 }

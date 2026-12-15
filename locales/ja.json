@@ -546,9 +546,11 @@
   "copyMcpConfig": "MCP 設定をコピー",
   "copyCliPath": "パスをコピー",
   "commandPalette": "コマンドパレット",
-  "commandPalettePlaceholder": "コマンド、画面、リポジトリを入力…",
+  "commandPalettePlaceholder": "コマンド、画面、バックアップファイルを検索（Enterで全体検索へ）…",
   "cmdSwitchToRepo": "リポジトリ切替: {name}",
   "cmdToggleTheme": "ライト / ダーク外観を切替",
   "cmdToggleSidebar": "サイドバーの開閉",
-  "cmdRunQuickMaintenance": "クイックメンテナンスを実行"
+  "cmdRunQuickMaintenance": "クイックメンテナンスを実行",
+  "cmdGlobalSearchFor": "全体検索で「{query}」を検索",
+  "cmdGlobalSearchHint": "Enterで全体検索ページへ移動し履歴ファイルを表示"
 }

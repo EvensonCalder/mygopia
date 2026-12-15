@@ -546,9 +546,11 @@
   "copyMcpConfig": "複製 MCP 設定",
   "copyCliPath": "複製路徑",
   "commandPalette": "命令面板",
-  "commandPalettePlaceholder": "輸入命令、頁面或儲存庫名稱…",
+  "commandPalettePlaceholder": "輸入命令、頁面或檔案名稱（按 Enter 跳轉至全域搜尋）…",
   "cmdSwitchToRepo": "切換儲存庫：{name}",
   "cmdToggleTheme": "切換淺色 / 深色外觀",
   "cmdToggleSidebar": "摺疊 / 展開側邊欄",
-  "cmdRunQuickMaintenance": "執行快速維護"
+  "cmdRunQuickMaintenance": "執行快速維護",
+  "cmdGlobalSearchFor": "在全域搜尋中尋找「{query}」",
+  "cmdGlobalSearchHint": "按 Enter 跳轉至「全域搜尋」檢視全部歷史檔案與版本"
 }

@@ -2,7 +2,7 @@
 // @hash sha256:ab3ac3c8862786c9
 // @implements spec.architecture sha256:4ebf85bc431921b3
 // @ref default kopia.types sha256:06dd81559d688041
-// @ref default mcp.server sha256:1ccc26584b459235
+// @ref default mcp.server sha256:2166c25c64859fac
 // @ref default service.core sha256:4d4e1a14018c941f
 // @ref default service.ipc sha256:ba8e0360a023371f
 // @ref default service.types sha256:0eb9d36f6e74d335

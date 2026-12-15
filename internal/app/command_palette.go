@@ -1,11 +1,14 @@
 // @scope.file app.command_palette
-// @hash sha256:7d534c06ad92fdd9
+// @hash sha256:5c37de0303a0f7ee
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
 // @ref default config.store sha256:add1bd0d0a6c1212
+// @ref default index.engine sha256:1aea8ec7725d31ae
+// @ref default index.search sha256:dee0e6b0225186a9
 // @ref default app.core sha256:e985560c484d1728
 // @ref default app.signals sha256:97e939efffd20a9f
+// @ref default app.theme sha256:4dcb782a392be18d
 // @ref default app.view_backups sha256:8eb3e2d53a0e5e1b
 // @ref default app.view_search sha256:ce9aefb500a4869a
 // @ref default app.view_tasks_repo_settings sha256:17b60e24ac96b9ad
@@ -19,6 +22,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -26,6 +30,7 @@ import (
 	"github.com/egoist/mygo/ui/command"
 
 	"mygopia/internal/config"
+	"mygopia/internal/index"
 	"mygopia/locales"
 )
 
@@ -88,7 +93,7 @@ func (a *App) openCommandPalette() {
 	a.cmdPalette.Open.Set(true)
 }
 
-func (a *App) buildCommandPaletteItems() []command.Item {
+func (a *App) buildCommandPaletteItems(rawQuery string) []command.Item {
 	prof, st := a.activeRepoState()
 	connected := st.Connected()
 	hasSources := len(st.SourceList()) > 0
@@ -128,11 +133,85 @@ func (a *App) buildCommandPaletteItems() []command.Item {
 			Keywords: "repo switch repository 切换 仓库 " + rp.Name,
 		})
 	}
+
+	// Live global file search + always-available "jump to Global Search" fallback.
+	// Keeping at least one matched item whenever query != "" also prevents ui/command's
+	// empty-state text from expanding the palette height below the fixed 320px list.
+	if q := strings.TrimSpace(rawQuery); q != "" {
+		if a.indexer != nil {
+			repoScope := a.settings.ActiveRepoID
+			if a.searchAllReposSig.Peek() {
+				repoScope = ""
+			}
+			res := a.indexer.Search(index.Query{
+				Text:   q,
+				RepoID: repoScope,
+				SortBy: index.SortSize,
+				Limit:  6,
+			})
+			seen := make(map[string]struct{}, len(res.Items))
+			for _, hit := range res.Items {
+				key := searchItemKey(hit)
+				if _, dup := seen[key]; dup {
+					continue
+				}
+				seen[key] = struct{}{}
+				title := hit.Name
+				if title == "" {
+					title = hit.Path
+				}
+				detailParts := make([]string, 0, 3)
+				if hit.Path != "" {
+					detailParts = append(detailParts, hit.Path)
+				}
+				if !hit.IsDir && hit.LatestSize > 0 {
+					detailParts = append(detailParts, formatBytes(hit.LatestSize))
+				}
+				if !hit.OnDisk {
+					detailParts = append(detailParts, locales.Deleted())
+				} else if hit.Versions > 1 {
+					detailParts = append(detailParts, strconv.Itoa(hit.Versions)+" "+locales.Versions())
+				}
+				items = append(items, command.Item{
+					ID:       "search-hit:" + q + "\x1f" + key,
+					Title:    title,
+					Detail:   strings.Join(detailParts, " · "),
+					Keywords: hit.Name + " " + hit.Path + " " + q,
+				})
+			}
+		}
+
+		items = append(items, command.Item{
+			ID:       "search-query:" + q,
+			Title:    locales.CmdGlobalSearchFor(q),
+			Detail:   locales.CmdGlobalSearchHint(),
+			Keywords: q + " " + locales.NavSearch() + " search global",
+		})
+	}
 	return items
+}
+
+func (a *App) jumpToGlobalSearch(query, selectKey string) {
+	q := strings.TrimSpace(query)
+	a.resetSearchFilters()
+	a.searchQuery = q
+	a.searchQuerySig.Set(q)
+	a.searchSelectedKeySig.Set(selectKey)
+	a.switchNavTo(navSearch)
+	a.focusSearchNextFrame = true
+	bumpSig(a.searchFocusSeqSig)
 }
 
 func (a *App) executePaletteCommand(id string) {
 	switch {
+	case strings.HasPrefix(id, "search-query:"):
+		a.jumpToGlobalSearch(strings.TrimPrefix(id, "search-query:"), "")
+		return
+	case strings.HasPrefix(id, "search-hit:"):
+		payload := strings.TrimPrefix(id, "search-hit:")
+		query, key, _ := strings.Cut(payload, "\x1f")
+		a.jumpToGlobalSearch(query, key)
+		return
 	case strings.HasPrefix(id, "nav:"):
 		target := strings.TrimPrefix(id, "nav:")
 		switch target {
@@ -212,7 +291,9 @@ func (a *App) renderCommandPalette() {
 	itemsMemo := ui.NewMemoFunc(func() []command.Item {
 		a.stateRev.Get()
 		a.langSig.Get()
-		return a.buildCommandPaletteItems()
+		a.searchDataRevSig.Get()
+		q := strings.TrimSpace(a.cmdPalette.Query.Get())
+		return a.buildCommandPaletteItems(q)
 	}, nil)
 	command.Palette(a.cmdPalette, itemsMemo, a.executePaletteCommand)
 }

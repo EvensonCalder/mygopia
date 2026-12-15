@@ -546,9 +546,11 @@
   "copyMcpConfig": "MCP-Konfig kopieren",
   "copyCliPath": "Pfad kopieren",
   "commandPalette": "Befehlspalette",
-  "commandPalettePlaceholder": "Befehl, Ansicht oder Repository eingeben…",
+  "commandPalettePlaceholder": "Befehl, Ansicht oder gesicherte Dateien suchen (Enter für globale Suche)…",
   "cmdSwitchToRepo": "Repository wechseln: {name}",
   "cmdToggleTheme": "Hell- / Dunkelmodus umschalten",
   "cmdToggleSidebar": "Seitenleiste umschalten",
-  "cmdRunQuickMaintenance": "Schnellwartung ausführen"
+  "cmdRunQuickMaintenance": "Schnellwartung ausführen",
+  "cmdGlobalSearchFor": "Snapshots nach „{query}“ durchsuchen",
+  "cmdGlobalSearchHint": "Enter drücken, um zur globalen Suche zu springen"
 }

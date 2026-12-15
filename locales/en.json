@@ -546,9 +546,11 @@
   "copyMcpConfig": "Copy MCP Config",
   "copyCliPath": "Copy Path",
   "commandPalette": "Command Palette",
-  "commandPalettePlaceholder": "Type a command, view, or repository…",
+  "commandPalettePlaceholder": "Search commands, views, or backed-up files (Enter for Global Search)…",
   "cmdSwitchToRepo": "Switch Repository: {name}",
   "cmdToggleTheme": "Toggle Light / Dark Appearance",
   "cmdToggleSidebar": "Toggle Sidebar",
-  "cmdRunQuickMaintenance": "Run Quick Maintenance"
+  "cmdRunQuickMaintenance": "Run Quick Maintenance",
+  "cmdGlobalSearchFor": "Search snapshots for \"{query}\"",
+  "cmdGlobalSearchHint": "Press Enter to jump to Global Search and inspect matching files"
 }

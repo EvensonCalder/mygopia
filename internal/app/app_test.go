@@ -1725,6 +1725,39 @@ func TestAllSubtabsModalsAndInteractiveFlows(t *testing.T) {
 	if !tt.HasText("切换仓库：Offsite B2") {
 		t.Fatalf("expected fuzzy query 'Offsite' to match repo switcher, got: %v", tt.Texts())
 	}
+
+	// Non-matching command query must show the Global Search fallback item (never empty-state height jump)
+	a.cmdPalette.Query.Set("meiyhou")
+	tt.Frame()
+	if !tt.HasText("在全局搜索中查找「meiyhou」") || tt.HasText("没有结果") {
+		t.Fatalf("expected Global Search fallback item without empty-state jump, got: %v", tt.Texts())
+	}
+	saveTestPNG(t, "extra_23_command_palette_fallback_search_zh_dark", tt)
+
+	// Pressing Enter jumps directly to Global Search with query populated
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if a.activeNav != navSearch || a.searchQuery != "meiyhou" || a.cmdPalette.Open.Peek() {
+		t.Fatalf("expected Enter in Cmd+K to jump to Global Search with query 'meiyhou', got nav=%v query=%q open=%v", a.activeNav, a.searchQuery, a.cmdPalette.Open.Peek())
+	}
+
+	// Instant indexed file hits inside Cmd+K
+	a.openCommandPalette()
+	a.cmdPalette.Query.Set("roadmap")
+	tt.Frame()
+	if !tt.HasText("2026-Product-Roadmap.pdf") || !tt.HasText("在全局搜索中查找「roadmap」") {
+		t.Fatalf("expected instant file hit '2026-Product-Roadmap.pdf' + fallback in Cmd+K, got: %v", tt.Texts())
+	}
+	saveTestPNG(t, "extra_24_command_palette_instant_file_zh_dark", tt)
+	if err := tt.Click("2026-Product-Roadmap.pdf"); err != nil {
+		t.Fatalf("click instant file hit in Cmd+K: %v", err)
+	}
+	tt.Frame()
+	if a.activeNav != navSearch || a.searchQuery != "roadmap" || a.searchSelectedKeySig.Peek() == "" {
+		t.Fatalf("expected clicking instant file hit to jump to Global Search and select 2026-Product-Roadmap.pdf, got nav=%v query=%q sel=%q", a.activeNav, a.searchQuery, a.searchSelectedKeySig.Peek())
+	}
+	a.searchQuerySig.Set("")
+	a.searchSelectedKeySig.Set("")
 	a.cmdPalette.Open.Set(false)
 
 	// Verify Cmd+K "Toggle Light / Dark Appearance" actually flips settings.Theme, settingsThemeSeg, and themeModeSig

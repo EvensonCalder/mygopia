@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -77,17 +79,26 @@ func TestCLISubcommandsJSONAndMCPStdio(t *testing.T) {
 		t.Fatalf("restore --dry-run failed (code=%d): out=%s err=%s", code, out.String(), errBuf.String())
 	}
 
-	// 4. mcp --read-only stdio handshake
-	out.Reset()
+	// 4. mcp --read-only stdio handshake (streaming pipe like a real MCP client)
 	errBuf.Reset()
-	code = Run(context.Background(), []string{"mcp", "--read-only"}, Options{
-		Version: "0.4.0-test",
-		Stdin:   strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}` + "\n"),
-		Stdout:  &out,
-		Stderr:  &errBuf,
-		Caller:  caller,
-	})
-	if code != 0 || !strings.Contains(out.String(), `"mygopia"`) || !strings.Contains(out.String(), `--read-only`) {
-		t.Fatalf("mcp --read-only failed (code=%d): out=%s err=%s", code, out.String(), errBuf.String())
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	codeCh := make(chan int, 1)
+	go func() {
+		defer outW.Close()
+		codeCh <- Run(context.Background(), []string{"mcp", "--read-only"}, Options{
+			Version: "0.4.0-test",
+			Stdin:   inR,
+			Stdout:  outW,
+			Stderr:  &errBuf,
+			Caller:  caller,
+		})
+	}()
+	_, _ = io.WriteString(inW, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"cli-test","version":"1.0"}}}`+"\n")
+	respLine, rErr := bufio.NewReader(outR).ReadString('\n')
+	_ = inW.Close()
+	code = <-codeCh
+	if rErr != nil || code != 0 || !strings.Contains(respLine, `"mygopia"`) || !strings.Contains(respLine, `--read-only`) {
+		t.Fatalf("mcp --read-only failed (code=%d, rErr=%v): out=%s err=%s", code, rErr, respLine, errBuf.String())
 	}
 }

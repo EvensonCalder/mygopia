@@ -546,9 +546,11 @@
   "copyMcpConfig": "Copier la config MCP",
   "copyCliPath": "Copier le chemin",
   "commandPalette": "Palette de commandes",
-  "commandPalettePlaceholder": "Saisissez une commande, une vue ou un dépôt…",
+  "commandPalettePlaceholder": "Rechercher une commande, une vue ou un fichier (Entrée pour recherche globale)…",
   "cmdSwitchToRepo": "Changer de dépôt : {name}",
   "cmdToggleTheme": "Basculer thème clair / sombre",
   "cmdToggleSidebar": "Afficher / masquer la barre latérale",
-  "cmdRunQuickMaintenance": "Lancer la maintenance rapide"
+  "cmdRunQuickMaintenance": "Lancer la maintenance rapide",
+  "cmdGlobalSearchFor": "Rechercher « {query} » dans tous les instantanés",
+  "cmdGlobalSearchHint": "Appuyez sur Entrée pour ouvrir la recherche globale"
 }
