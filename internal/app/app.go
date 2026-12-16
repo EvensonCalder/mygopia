@@ -1,5 +1,5 @@
 // @scope.file app.core
-// @hash sha256:f26e92dc7a150bea
+// @hash sha256:aa7838312eea0d1a
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
@@ -1811,6 +1811,18 @@ func (a *App) renderSidebarNavBody(collapsed bool) {
 
 		attachRepoMenus := func(btn ui.Element) {
 			btn.Menu(func(m *ui.Menu) {
+				if !collapsed {
+					w := a.sidebarLiveWidthSig.Peek()
+					if w <= 0 {
+						w = a.sidebarLiveWidth
+					}
+					if w <= 0 {
+						w = a.adaptiveSidebarWidth()
+					}
+					if menuW := w - 16; menuW > 0 {
+						m.Style(style.MinWidth(menuW))
+					}
+				}
 				prof, _ := a.activeRepoState()
 				for _, rp := range a.settings.Repositories {
 					repoItem := rp
