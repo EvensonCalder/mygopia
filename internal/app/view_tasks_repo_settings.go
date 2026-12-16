@@ -1,5 +1,5 @@
 // @scope.file app.view_tasks_repo_settings
-// @hash sha256:37743216f6038600
+// @hash sha256:6e786b7dbf63b3e5
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
@@ -10,14 +10,14 @@
 // @ref default kopia.manager sha256:c66ee1f41b67a67c
 // @ref default kopia.types sha256:06dd81559d688041
 // @ref default app.cache sha256:071637d041aabb5a
-// @ref default app.command_palette sha256:5c37de0303a0f7ee
+// @ref default app.command_palette sha256:773591e54bc4c924
 // @ref default app.fda_darwin sha256:ed322570bf45fcfc
 // @ref default app.fda_other sha256:4d634706dad1b06e
-// @ref default app.core sha256:c0191c2d2b91e8bb
+// @ref default app.core sha256:18ce67fefb42ea26
 // @ref default app.locale sha256:0ce2d55e5d85d9b3
 // @ref default app.signals sha256:97e939efffd20a9f
 // @ref default app.theme sha256:4dcb782a392be18d
-// @ref default app.view_connect sha256:62bcbd54b3c9423e
+// @ref default app.view_connect sha256:92da1e76047edf0d
 // @ref default app.view_diff sha256:ba494c208a5ff0aa
 // Tasks/logs inspector, repository settings (format, bandwidth, maintenance, notifications), and app preferences view.
 
@@ -418,6 +418,9 @@ func (a *App) renderRepoView() {
 										mygo.Shell.ShowItemInFolder(prof.ConfigFile)
 									})
 								}
+								ui.Button(locales.EditRepositoryConfig()).OnClick(func() {
+									a.openEditRepoWizard(prof)
+								})
 								ui.Button(locales.SyncRefresh()).OnClick(func() {
 									a.triggerManualRefresh()
 								})

@@ -552,5 +552,8 @@
   "cmdToggleSidebar": "Afficher / masquer la barre latérale",
   "cmdRunQuickMaintenance": "Lancer la maintenance rapide",
   "cmdGlobalSearchFor": "Rechercher « {query} » dans tous les instantanés",
-  "cmdGlobalSearchHint": "Appuyez sur Entrée pour ouvrir la recherche globale"
+  "cmdGlobalSearchHint": "Appuyez sur Entrée pour ouvrir la recherche globale",
+  "editRepositoryConfig": "Modifier la configuration…",
+  "saveNameOnly": "Enregistrer le nom",
+  "saveAndReconnect": "Enregistrer et reconnecter"
 }

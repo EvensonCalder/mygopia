@@ -1,17 +1,18 @@
 // @scope.file app.command_palette
-// @hash sha256:5c37de0303a0f7ee
+// @hash sha256:773591e54bc4c924
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
 // @ref default config.store sha256:add1bd0d0a6c1212
 // @ref default index.engine sha256:1aea8ec7725d31ae
 // @ref default index.search sha256:dee0e6b0225186a9
-// @ref default app.core sha256:c0191c2d2b91e8bb
+// @ref default app.core sha256:18ce67fefb42ea26
 // @ref default app.signals sha256:97e939efffd20a9f
 // @ref default app.theme sha256:4dcb782a392be18d
 // @ref default app.view_backups sha256:8eb3e2d53a0e5e1b
+// @ref default app.view_connect sha256:92da1e76047edf0d
 // @ref default app.view_search sha256:ce9aefb500a4869a
-// @ref default app.view_tasks_repo_settings sha256:37743216f6038600
+// @ref default app.view_tasks_repo_settings sha256:6e786b7dbf63b3e5
 // Command Palette (Cmd+K / Ctrl+K) and shared CLI/MCP configuration snippet helpers.
 
 package app
@@ -115,6 +116,7 @@ func (a *App) buildCommandPaletteItems(rawQuery string) []command.Item {
 		{ID: "act:add-source", Title: locales.AddFolder(), Detail: prof.Name, Keywords: "add folder source backup 添加目录", Disabled: !connected},
 		{ID: "act:update-index", Title: locales.UpdateIndex(), Detail: prof.Name, Keywords: "index catalog search 更新索引", Disabled: !connected},
 		{ID: "act:quick-maint", Title: locales.CmdRunQuickMaintenance(), Detail: prof.Name, Keywords: "maintenance quick compact 维护", Disabled: !connected || a.manager == nil},
+		{ID: "act:edit-repo", Title: locales.EditRepositoryConfig(), Detail: prof.Name, Keywords: "edit repo config rename reconnect 编辑 仓库 配置 重命名", Disabled: prof.ID == ""},
 		{ID: "act:connect-repo", Title: locales.AddRepository(), Detail: locales.ConnectOrCreate(), Keywords: "connect create add repository 添加仓库 连接"},
 		{ID: "act:copy-mcp", Title: locales.CopyMcpConfig(), Detail: "MCP / AI JSON", Keywords: "mcp ai claude cursor antigravity cli json 复制"},
 		{ID: "act:toggle-theme", Title: locales.CmdToggleTheme(), Detail: locales.Appearance(), Keywords: "dark light theme appearance 深色 浅色 主题"},
@@ -255,10 +257,11 @@ func (a *App) executePaletteCommand(id string) {
 		a.triggerIndexActiveRepo()
 	case id == "act:quick-maint":
 		a.runMaintenanceAction(false)
+	case id == "act:edit-repo":
+		prof, _ := a.activeRepoState()
+		a.openEditRepoWizard(prof)
 	case id == "act:connect-repo":
-		a.connectAsNewRepo = true
-		a.connectModalOpen = true
-		a.connectModalOpenSig.Set(true)
+		a.openConnectWizard(true)
 	case id == "act:copy-mcp":
 		cfgJSON := buildMCPConfigJSON(a.mcpReadOnlySig.Peek())
 		if a.desktopRunning {

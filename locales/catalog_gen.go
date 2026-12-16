@@ -6672,3 +6672,39 @@ func CmdGlobalSearchHint() string {
 func (msgs Messages) CmdGlobalSearchHint() string {
 	return Catalog.Format(msgs.locale, "cmdGlobalSearchHint", nil)
 }
+
+// EditRepositoryConfig says "Edit Configuration…"
+// in the language the app shows.
+func EditRepositoryConfig() string {
+	return i18n.Say(func(l string) string { return In(l).EditRepositoryConfig() })
+}
+
+// EditRepositoryConfig says "Edit Configuration…"
+// in the language of msgs.
+func (msgs Messages) EditRepositoryConfig() string {
+	return Catalog.Format(msgs.locale, "editRepositoryConfig", nil)
+}
+
+// SaveNameOnly says "Save Name Only"
+// in the language the app shows.
+func SaveNameOnly() string {
+	return i18n.Say(func(l string) string { return In(l).SaveNameOnly() })
+}
+
+// SaveNameOnly says "Save Name Only"
+// in the language of msgs.
+func (msgs Messages) SaveNameOnly() string {
+	return Catalog.Format(msgs.locale, "saveNameOnly", nil)
+}
+
+// SaveAndReconnect says "Save & Reconnect"
+// in the language the app shows.
+func SaveAndReconnect() string {
+	return i18n.Say(func(l string) string { return In(l).SaveAndReconnect() })
+}
+
+// SaveAndReconnect says "Save & Reconnect"
+// in the language of msgs.
+func (msgs Messages) SaveAndReconnect() string {
+	return Catalog.Format(msgs.locale, "saveAndReconnect", nil)
+}

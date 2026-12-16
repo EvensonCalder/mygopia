@@ -552,5 +552,8 @@
   "cmdToggleSidebar": "折叠 / 展开侧边栏",
   "cmdRunQuickMaintenance": "运行快速维护",
   "cmdGlobalSearchFor": "在全局搜索中查找「{query}」",
-  "cmdGlobalSearchHint": "回车跳转到「全局搜索」查看全部历史文件与版本"
+  "cmdGlobalSearchHint": "回车跳转到「全局搜索」查看全部历史文件与版本",
+  "editRepositoryConfig": "编辑仓库配置…",
+  "saveNameOnly": "仅保存名称",
+  "saveAndReconnect": "保存并重连"
 }

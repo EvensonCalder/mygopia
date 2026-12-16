@@ -552,5 +552,8 @@
   "cmdToggleSidebar": "Seitenleiste umschalten",
   "cmdRunQuickMaintenance": "Schnellwartung ausführen",
   "cmdGlobalSearchFor": "Snapshots nach „{query}“ durchsuchen",
-  "cmdGlobalSearchHint": "Enter drücken, um zur globalen Suche zu springen"
+  "cmdGlobalSearchHint": "Enter drücken, um zur globalen Suche zu springen",
+  "editRepositoryConfig": "Konfiguration bearbeiten…",
+  "saveNameOnly": "Nur Namen speichern",
+  "saveAndReconnect": "Speichern & neu verbinden"
 }

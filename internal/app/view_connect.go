@@ -1,12 +1,12 @@
 // @scope.file app.view_connect
-// @hash sha256:62bcbd54b3c9423e
+// @hash sha256:92da1e76047edf0d
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
 // @ref default config.store sha256:add1bd0d0a6c1212
 // @ref default kopia.client sha256:c1253141ff6ec455
 // @ref default kopia.manager sha256:c66ee1f41b67a67c
 // @ref default kopia.types sha256:06dd81559d688041
-// @ref default app.core sha256:c0191c2d2b91e8bb
+// @ref default app.core sha256:18ce67fefb42ea26
 // @ref default app.icons sha256:639721f195807998
 // @ref default app.signals sha256:97e939efffd20a9f
 // @ref default app.theme sha256:4dcb782a392be18d
@@ -16,6 +16,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -44,6 +45,7 @@ type connectFormState struct {
 	connecting           bool
 	errMsg               string
 	pendingCreatedRepoID string
+	editingRepoID        string
 
 	// Local filesystem
 	fsPath string
@@ -184,6 +186,181 @@ func (a *App) openConnectWizard(asNewRepoProfile bool) {
 	bumpSig(a.connectRevSig)
 }
 
+func (a *App) openEditRepoWizard(prof config.RepoProfile) {
+	if prof.ID == "" {
+		a.openConnectWizard(true)
+		return
+	}
+	a.initConnectForm()
+	a.connectAsNewRepo = false
+	a.connectForm.editingRepoID = prof.ID
+	a.connectForm.repoName = prof.Name
+	populateConnectFormFromConfig(&a.connectForm, prof.ConfigFile)
+	a.connectModalOpen = true
+	a.connectModalOpenSig.Set(true)
+	bumpSig(a.connectRevSig)
+}
+
+func populateConnectFormFromConfig(f *connectFormState, configFile string) {
+	if f == nil || strings.TrimSpace(configFile) == "" {
+		return
+	}
+	data, err := os.ReadFile(configFile)
+	if err != nil {
+		return
+	}
+	var raw struct {
+		Storage *struct {
+			Type   string         `json:"type"`
+			Config map[string]any `json:"config"`
+		} `json:"storage"`
+		APIServer *struct {
+			URL                   string `json:"url"`
+			ServerCertFingerprint string `json:"serverCertFingerprint"`
+		} `json:"apiServer"`
+		Description string `json:"description"`
+		ReadOnly    bool   `json:"readonly"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return
+	}
+	f.description = raw.Description
+	f.readOnly = raw.ReadOnly
+
+	strVal := func(m map[string]any, key string) string {
+		if m == nil {
+			return ""
+		}
+		if v, ok := m[key].(string); ok {
+			return v
+		}
+		return ""
+	}
+	boolVal := func(m map[string]any, key string) bool {
+		if m == nil {
+			return false
+		}
+		if v, ok := m[key].(bool); ok {
+			return v
+		}
+		return false
+	}
+
+	if raw.APIServer != nil && strings.TrimSpace(raw.APIServer.URL) != "" {
+		f.provider = "kopia-server"
+		f.serverURL = raw.APIServer.URL
+		f.serverFingerprint = raw.APIServer.ServerCertFingerprint
+		return
+	}
+	if raw.Storage == nil {
+		return
+	}
+	cfg := raw.Storage.Config
+	switch raw.Storage.Type {
+	case "filesystem":
+		f.provider = "filesystem"
+		f.fsPath = strVal(cfg, "path")
+	case "s3":
+		f.provider = "s3"
+		f.s3Bucket = strVal(cfg, "bucket")
+		f.s3Endpoint = strVal(cfg, "endpoint")
+		f.s3Region = strVal(cfg, "region")
+		f.s3AccessKey = strVal(cfg, "accessKeyID")
+		f.s3SecretKey = strVal(cfg, "secretAccessKey")
+		f.s3SessionToken = strVal(cfg, "sessionToken")
+		f.s3Prefix = strVal(cfg, "prefix")
+		f.s3DoNotUseTLS = boolVal(cfg, "doNotUseTLS")
+		f.s3DoNotVerifyTLS = boolVal(cfg, "doNotVerifyTLS")
+	case "b2":
+		f.provider = "b2"
+		f.b2Bucket = strVal(cfg, "bucket")
+		f.b2KeyID = strVal(cfg, "keyID")
+		f.b2Key = strVal(cfg, "key")
+		f.b2Prefix = strVal(cfg, "prefix")
+	case "sftp":
+		f.provider = "sftp"
+		f.sftpHost = strVal(cfg, "host")
+		if pNum, ok := cfg["port"].(float64); ok && pNum > 0 {
+			f.sftpPort = strconv.Itoa(int(pNum))
+		}
+		f.sftpUsername = strVal(cfg, "username")
+		f.sftpPassword = strVal(cfg, "password")
+		f.sftpKeyfile = strVal(cfg, "keyfile")
+		f.sftpKnownHosts = strVal(cfg, "knownHostsFile")
+		f.sftpPath = strVal(cfg, "path")
+		f.sftpExternalSSH = boolVal(cfg, "externalSSH")
+		if cmd := strVal(cfg, "sshCommand"); cmd != "" {
+			f.sftpSSHCommand = cmd
+		}
+		if argsRaw, ok := cfg["sshArguments"].([]any); ok && len(argsRaw) > 0 {
+			parts := make([]string, 0, len(argsRaw))
+			for _, a := range argsRaw {
+				if s, ok := a.(string); ok {
+					parts = append(parts, s)
+				}
+			}
+			f.sftpSSHArgs = strings.Join(parts, " ")
+		}
+	case "webdav":
+		f.provider = "webdav"
+		f.webdavURL = strVal(cfg, "url")
+		f.webdavUser = strVal(cfg, "username")
+		f.webdavPass = strVal(cfg, "password")
+	case "rclone":
+		f.provider = "rclone"
+		f.rcloneRemotePath = strVal(cfg, "remotePath")
+		if exe := strVal(cfg, "rcloneExe"); exe != "" {
+			f.rcloneExe = exe
+		}
+		if argsRaw, ok := cfg["rcloneArgs"].([]any); ok && len(argsRaw) > 0 {
+			parts := make([]string, 0, len(argsRaw))
+			for _, a := range argsRaw {
+				if s, ok := a.(string); ok {
+					parts = append(parts, s)
+				}
+			}
+			f.rcloneArgs = strings.Join(parts, " ")
+		}
+	case "gcs":
+		f.provider = "gcs"
+		f.gcsBucket = strVal(cfg, "bucket")
+		f.gcsPrefix = strVal(cfg, "prefix")
+		f.gcsCredentialsFile = strVal(cfg, "credentialsFile")
+	case "azureBlob":
+		f.provider = "azureBlob"
+		f.azContainer = strVal(cfg, "container")
+		f.azAccount = strVal(cfg, "storageAccount")
+		f.azKey = strVal(cfg, "storageKey")
+		f.azSASToken = strVal(cfg, "sasToken")
+		f.azDomain = strVal(cfg, "storageDomain")
+		f.azPrefix = strVal(cfg, "prefix")
+	}
+}
+
+func (a *App) saveEditedRepoNameOnly() {
+	id := strings.TrimSpace(a.connectForm.editingRepoID)
+	name := strings.TrimSpace(a.connectForm.repoName)
+	if id == "" || name == "" {
+		return
+	}
+	for i := range a.settings.Repositories {
+		if a.settings.Repositories[i].ID == id {
+			a.settings.Repositories[i].Name = name
+			break
+		}
+	}
+	a.persistSettings()
+	if a.manager != nil {
+		a.manager.SyncProfiles(a.settings.Repositories)
+	}
+	a.connectForm.clearSecrets()
+	a.connectForm.editingRepoID = ""
+	a.connectModalOpen = false
+	a.connectModalOpenSig.Set(false)
+	a.bumpState()
+	a.toast(locales.SettingsSaved(), false)
+}
+
 func formatRepoConnectError(st kopia.RepoSnapshotState) string {
 	raw := strings.TrimSpace(st.LastError)
 	if raw != "" {
@@ -242,9 +419,8 @@ func (a *App) renderRepoConnecting() {
 				if activelyConnecting {
 					ui.Text(locales.EstablishingStorageConnectionHint()).Style(style.FontSize(12.5), style.TextColor(p.muted))
 					ui.Row().Style(style.Justify(style.End), style.Padding(4, 0, 0, 0)).Children(func() {
-						compactButton(locales.ConnectOrCreate()).OnClick(func() {
-							a.forceOnboardingRepoID = prof.ID
-							a.bumpState()
+						compactButton(locales.EditRepositoryConfig()).OnClick(func() {
+							a.openEditRepoWizard(prof)
 						})
 					})
 					return
@@ -258,9 +434,8 @@ func (a *App) renderRepoConnecting() {
 				}
 
 				ui.Row().Style(style.Gap(8), style.Justify(style.End), style.Padding(4, 0, 0, 0)).Children(func() {
-					ui.Button(locales.ConnectOrCreate()).OnClick(func() {
-						a.forceOnboardingRepoID = prof.ID
-						a.bumpState()
+					ui.Button(locales.EditRepositoryConfig()).OnClick(func() {
+						a.openEditRepoWizard(prof)
 					})
 					ui.PrimaryButton(locales.RetryConnection()).OnClick(func() {
 						repoID := prof.ID
@@ -329,7 +504,11 @@ func (a *App) renderConnectModal() {
 	ui.Dialog(a.connectModalOpenSig, func(panel ui.Element) {
 		_, st := a.activeRepoState()
 		panel.Style(style.Width(560), style.MaxHeight(640), style.Gap(14))
-		ui.Text(locales.ConnectOrCreate()).Style(style.FontSize(16), style.FontWeight(600))
+		title := locales.ConnectOrCreate()
+		if a.connectForm.editingRepoID != "" {
+			title = strings.TrimRight(locales.EditRepositoryConfig(), "….")
+		}
+		ui.Text(title).Style(style.FontSize(16), style.FontWeight(600))
 		var modeSegSig *ui.Signal[int]
 		ui.ScrollView().Key("connect-modal-scroll").Style(style.Grow(1), style.Padding(2, 6, 4, 2)).Children(func() {
 			modeSegSig = a.renderConnectFormFields(st.Algorithms)
@@ -357,10 +536,13 @@ func (a *App) renderConnectFormFields(algos *kopia.SupportedAlgorithmsResponse) 
 		}
 	})
 
+	isEdit := f.editingRepoID != ""
 	ui.Column().Style(style.Gap(16)).Children(func() {
-		ui.Row().Children(func() {
-			ui.Segmented(modeSegSig, locales.ConnectExisting(), locales.CreateNew()).Label(locales.ConnectOrCreate())
-		})
+		if !isEdit {
+			ui.Row().Children(func() {
+				ui.Segmented(modeSegSig, locales.ConnectExisting(), locales.CreateNew()).Label(locales.ConnectOrCreate())
+			})
+		}
 
 		ui.Show(func() bool {
 			a.connectRevSig.Get()
@@ -375,7 +557,7 @@ func (a *App) renderConnectFormFields(algos *kopia.SupportedAlgorithmsResponse) 
 		})
 
 		ui.Form(func() {
-			if a.connectAsNewRepo {
+			if a.connectAsNewRepo || isEdit {
 				ui.Field(locales.RepositoryName(), func() {
 					ui.TextInput(fieldSignal(&f.repoName)).Placeholder("Work Backups").Key("conn-reponame")
 				})
@@ -706,11 +888,20 @@ func (a *App) renderConnectFormActions(insideModal bool, modeSegSig *ui.Signal[i
 		if insideModal {
 			ui.Button(locales.Cancel()).Disabled(isBusy).OnClick(func() {
 				f.clearSecrets()
+				f.editingRepoID = ""
 				a.connectModalOpen = false
 				a.connectModalOpenSig.Set(false)
 			})
 		}
+		if f.editingRepoID != "" {
+			ui.Button(locales.SaveNameOnly()).Disabled(isBusy).OnClick(func() {
+				a.saveEditedRepoNameOnly()
+			})
+		}
 		ui.PrimaryButton(func() string {
+			if f.editingRepoID != "" {
+				return locales.SaveAndReconnect()
+			}
 			if modeSegSig != nil && modeSegSig.Get() == 1 {
 				return locales.InitializeConnect()
 			}
@@ -837,7 +1028,21 @@ func (a *App) submitConnectOrCreate() {
 	bumpSig(a.connectRevSig)
 
 	targetRepoID := a.settings.ActiveRepoID
-	createProfile := a.connectAsNewRepo
+	editingRepoID := strings.TrimSpace(f.editingRepoID)
+	var editConfigFile string
+	if editingRepoID != "" {
+		targetRepoID = editingRepoID
+		for i := range a.settings.Repositories {
+			if a.settings.Repositories[i].ID == editingRepoID {
+				editConfigFile = a.settings.Repositories[i].ConfigFile
+				if strings.TrimSpace(f.repoName) != "" {
+					a.settings.Repositories[i].Name = strings.TrimSpace(f.repoName)
+				}
+				break
+			}
+		}
+	}
+	createProfile := a.connectAsNewRepo && editingRepoID == ""
 	if createProfile {
 		if a.connectForm.pendingCreatedRepoID != "" {
 			targetRepoID = a.connectForm.pendingCreatedRepoID
@@ -859,7 +1064,7 @@ func (a *App) submitConnectOrCreate() {
 		}
 	}
 
-	isCreate := f.modeSeg == 1
+	isCreate := f.modeSeg == 1 && editingRepoID == ""
 	newOpts := kopia.NewRepositoryOptions{
 		BlockFormat: kopia.BlockFormatOptions{
 			Encryption:         f.encryption,
@@ -883,8 +1088,32 @@ func (a *App) submitConnectOrCreate() {
 			})
 			return
 		}
+
+		// When editing an existing profile, safely move the old .config to a backup before reconnecting
+		// so a broken/crashing old config never blocks server startup and we can roll back on error.
+		var backupCfgFile string
+		if editingRepoID != "" {
+			a.manager.StopRepo(targetRepoID)
+			if editConfigFile != "" {
+				if _, statErr := os.Stat(editConfigFile); statErr == nil {
+					bak := editConfigFile + ".mygopia.bak"
+					_ = os.Remove(bak)
+					if os.Rename(editConfigFile, bak) == nil {
+						backupCfgFile = bak
+					}
+				}
+			}
+		}
+		restoreBackup := func() {
+			if backupCfgFile != "" {
+				_ = os.Remove(editConfigFile)
+				_ = os.Rename(backupCfgFile, editConfigFile)
+			}
+		}
+
 		cli, err := a.manager.EnsureStarted(ctx, targetRepoID)
 		if err != nil {
+			restoreBackup()
 			a.uiUpdate(func() {
 				a.connectForm.connecting = false
 				a.connectForm.errMsg = err.Error()
@@ -902,6 +1131,8 @@ func (a *App) submitConnectOrCreate() {
 			err = cli.ConnectRepo(ctx, connReq)
 		}
 		if err != nil {
+			a.manager.StopRepo(targetRepoID)
+			restoreBackup()
 			a.uiUpdate(func() {
 				a.connectForm.connecting = false
 				a.connectForm.errMsg = err.Error()
@@ -909,20 +1140,37 @@ func (a *App) submitConnectOrCreate() {
 			})
 			return
 		}
+		if backupCfgFile != "" {
+			_ = os.Remove(backupCfgFile)
+		}
 
 		a.manager.RefreshRepo(ctx, targetRepoID, true)
 		a.uiUpdate(func() {
 			a.connectForm.connecting = false
 			a.connectForm.pendingCreatedRepoID = ""
+			a.connectForm.editingRepoID = ""
 			a.connectForm.clearSecrets()
 			a.connectModalOpen = false
 			a.connectModalOpenSig.Set(false)
+			a.forceOnboardingRepoID = ""
 			bumpSig(a.connectRevSig)
+			if editingRepoID != "" && editConfigFile != "" {
+				_, hint, _ := config.InspectConfigFile(editConfigFile)
+				for i := range a.settings.Repositories {
+					if a.settings.Repositories[i].ID == editingRepoID {
+						if hint != "" {
+							a.settings.Repositories[i].StorageHint = hint
+						}
+						break
+					}
+				}
+			}
 			a.settings.Repositories = config.DiscoverProfiles(a.settings.Repositories, a.settings.EffectiveConfigDir())
 			a.persistSettings()
 			if a.manager != nil {
 				a.manager.SyncProfiles(a.settings.Repositories)
 			}
+			a.bumpState()
 			if isCreate {
 				a.toast(locales.RepositoryCreatedAndConnected(), false)
 			} else {

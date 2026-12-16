@@ -1894,4 +1894,45 @@ func TestAllSubtabsModalsAndInteractiveFlows(t *testing.T) {
 	if got := taskState.ActiveTaskCount(); got != 1 {
 		t.Fatalf("ActiveTaskCount with Repository/Open + Snapshot = %d, want 1", got)
 	}
+
+	// 11. Edit Repository Configuration: pre-fill from Kopia .config + Save Name Only
+	editDir := t.TempDir()
+	davCfgPath := filepath.Join(editDir, "repository-dorm.config")
+	davJSON := `{"storage":{"type":"webdav","config":{"url":"http://192.168.1.1:8090","username":"admin","password":"secret"}},"description":"Dorm router","readonly":true}`
+	if err := os.WriteFile(davCfgPath, []byte(davJSON), 0o600); err != nil {
+		t.Fatalf("write dorm config: %v", err)
+	}
+	editCfg := config.DefaultSettings()
+	editCfg.Language = config.LangZhHans
+	editCfg.Theme = config.ThemeDark
+	editCfg.Repositories = []config.RepoProfile{
+		{ID: "dorm", Name: "dorm", ConfigFile: davCfgPath, StorageHint: "webdav: http://192.168.1.1:8090"},
+	}
+	editCfg.ActiveRepoID = "dorm"
+	aEdit := New(Options{
+		UserDataDir:    editDir,
+		CacheDir:       editDir,
+		LogDir:         editDir,
+		Settings:       &editCfg,
+		PreferredLangs: []string{"zh-Hans"},
+		DisableServers: true,
+	})
+	aEdit.openEditRepoWizard(aEdit.settings.Repositories[0])
+	if aEdit.connectForm.provider != "webdav" || aEdit.connectForm.webdavURL != "http://192.168.1.1:8090" || aEdit.connectForm.webdavUser != "admin" || !aEdit.connectForm.readOnly {
+		t.Fatalf("expected pre-filled webdav form, got %+v", aEdit.connectForm)
+	}
+	ttEdit := ui.NewTester(aEdit.View, 1240, 800)
+	ttEdit.SetDark(true)
+	ttEdit.Frame()
+	if !ttEdit.HasText("编辑仓库配置") || !ttEdit.HasText("仅保存名称") || !ttEdit.HasText("保存并重连") {
+		t.Fatalf("expected Edit Repository Configuration modal controls, got: %v", ttEdit.Texts())
+	}
+	saveTestPNG(t, "extra_25_edit_repo_modal_zh_dark", ttEdit)
+	assertReactiveClean(t, ttEdit)
+
+	aEdit.connectForm.repoName = "宿舍路由"
+	aEdit.saveEditedRepoNameOnly()
+	if aEdit.settings.Repositories[0].Name != "宿舍路由" || aEdit.connectModalOpen {
+		t.Fatalf("expected saveEditedRepoNameOnly to rename repo and close modal, got name=%q open=%v", aEdit.settings.Repositories[0].Name, aEdit.connectModalOpen)
+	}
 }

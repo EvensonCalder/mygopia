@@ -1,5 +1,5 @@
 // @scope.file app.core
-// @hash sha256:c0191c2d2b91e8bb
+// @hash sha256:18ce67fefb42ea26
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
@@ -10,7 +10,7 @@
 // @ref default kopia.manager sha256:c66ee1f41b67a67c
 // @ref default kopia.types sha256:06dd81559d688041
 // @ref default app.cache sha256:071637d041aabb5a
-// @ref default app.command_palette sha256:5c37de0303a0f7ee
+// @ref default app.command_palette sha256:773591e54bc4c924
 // @ref default service.core sha256:d58bdf53eaae61a7
 // @ref default service.ipc sha256:ba8e0360a023371f
 // @ref default app.fda_darwin sha256:ed322570bf45fcfc
@@ -20,12 +20,12 @@
 // @ref default app.signals sha256:97e939efffd20a9f
 // @ref default app.theme sha256:4dcb782a392be18d
 // @ref default app.view_backups sha256:8eb3e2d53a0e5e1b
-// @ref default app.view_connect sha256:62bcbd54b3c9423e
+// @ref default app.view_connect sha256:92da1e76047edf0d
 // @ref default app.view_diff sha256:ba494c208a5ff0aa
 // @ref default app.view_policies sha256:a1508ddf3101c100
 // @ref default app.view_search sha256:ce9aefb500a4869a
 // @ref default app.view_snapshots sha256:1ea6208991e5b279
-// @ref default app.view_tasks_repo_settings sha256:37743216f6038600
+// @ref default app.view_tasks_repo_settings sha256:6e786b7dbf63b3e5
 // Root retained signal-driven desktop application controller, window/tray lifecycle, and two-phase repository refresh.
 
 package app
@@ -1824,6 +1824,11 @@ func (a *App) renderSidebarNavBody(collapsed bool) {
 				if len(a.settings.Repositories) > 0 {
 					m.Separator()
 				}
+				if prof.ID != "" {
+					m.Item(locales.EditRepositoryConfig()).OnClick(func() {
+						a.openEditRepoWizard(prof)
+					})
+				}
 				m.Item(locales.AddRepository()).OnClick(func() {
 					a.openConnectWizard(true)
 				})
@@ -1836,7 +1841,13 @@ func (a *App) renderSidebarNavBody(collapsed bool) {
 			})
 			btn.ContextMenu(func(m *ui.Menu) {
 				prof, _ := a.activeRepoState()
+				if prof.ID != "" {
+					m.Item(locales.EditRepositoryConfig()).OnClick(func() {
+						a.openEditRepoWizard(prof)
+					})
+				}
 				if len(a.settings.Repositories) > 1 && prof.ID != "" {
+					m.Separator()
 					m.Item(locales.RemoveFromList()).OnClick(func() {
 						a.confirmRemoveRepoProfileAction(prof.ID, prof.Name)
 					})

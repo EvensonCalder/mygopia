@@ -552,5 +552,8 @@
   "cmdToggleSidebar": "Toggle Sidebar",
   "cmdRunQuickMaintenance": "Run Quick Maintenance",
   "cmdGlobalSearchFor": "Search snapshots for \"{query}\"",
-  "cmdGlobalSearchHint": "Press Enter to jump to Global Search and inspect matching files"
+  "cmdGlobalSearchHint": "Press Enter to jump to Global Search and inspect matching files",
+  "editRepositoryConfig": "Edit Configuration…",
+  "saveNameOnly": "Save Name Only",
+  "saveAndReconnect": "Save & Reconnect"
 }

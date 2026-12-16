@@ -552,5 +552,8 @@
   "cmdToggleSidebar": "サイドバーの開閉",
   "cmdRunQuickMaintenance": "クイックメンテナンスを実行",
   "cmdGlobalSearchFor": "全体検索で「{query}」を検索",
-  "cmdGlobalSearchHint": "Enterで全体検索ページへ移動し履歴ファイルを表示"
+  "cmdGlobalSearchHint": "Enterで全体検索ページへ移動し履歴ファイルを表示",
+  "editRepositoryConfig": "リポジトリ設定を編集…",
+  "saveNameOnly": "名前のみ保存",
+  "saveAndReconnect": "保存して再接続"
 }

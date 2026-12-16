@@ -552,5 +552,8 @@
   "cmdToggleSidebar": "Mostrar / ocultar barra lateral",
   "cmdRunQuickMaintenance": "Ejecutar mantenimiento rápido",
   "cmdGlobalSearchFor": "Buscar \"{query}\" en las instantáneas",
-  "cmdGlobalSearchHint": "Pulsa Enter para ir a Búsqueda global y ver los archivos coincidentes"
+  "cmdGlobalSearchHint": "Pulsa Enter para ir a Búsqueda global y ver los archivos coincidentes",
+  "editRepositoryConfig": "Editar configuración…",
+  "saveNameOnly": "Solo guardar nombre",
+  "saveAndReconnect": "Guardar y reconectar"
 }
