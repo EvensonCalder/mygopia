@@ -1,10 +1,10 @@
 // @scope.file kopia.manager
-// @hash sha256:8e9544af3ec965fd
+// @hash sha256:c3304fcdd20012d4
 // @implements spec.kopia_engine sha256:44f993b3db7e5386
 // @ref default config.store sha256:add1bd0d0a6c1212
 // @ref default kopia.cli sha256:f11fd6c9a799ad7e
 // @ref default kopia.client sha256:c1253141ff6ec455
-// @ref default kopia.server sha256:283407c82903e997
+// @ref default kopia.server sha256:9e15e449ae1a9fbc
 // @ref default kopia.task_history sha256:ef3b7dfb49128887
 // @ref default kopia.types sha256:06dd81559d688041
 // Multi-repository Kopia server lifecycle coordinator and background state poller.
@@ -335,8 +335,39 @@ func (m *Manager) EnsureStarted(ctx context.Context, repoID string) (*Client, er
 	}
 
 	m.RefreshRepo(ctx, repoID, false)
+	go m.watchInitialConnect(repoID)
 	go m.RefreshMaintenanceAndStats(m.ctx, repoID)
 	return cli, nil
+}
+
+// watchInitialConnect polls quickly (every 400ms for up to 15s) while Kopia's --async-repo-connect
+// is still initializing a newly started repository, so the UI flips to Connected immediately.
+func (m *Manager) watchInitialConnect(repoID string) {
+	ticker := time.NewTicker(400 * time.Millisecond)
+	defer ticker.Stop()
+	deadline := time.NewTimer(15 * time.Second)
+	defer deadline.Stop()
+	for {
+		mr := m.getManaged(repoID)
+		if mr == nil || !mr.runnerRef().Running() {
+			return
+		}
+		mr.mu.RLock()
+		connected := mr.state.Connected()
+		initPending := mr.state.Status == nil || mr.state.Status.InitRepoTaskID != ""
+		mr.mu.RUnlock()
+		if connected || !initPending {
+			return
+		}
+		select {
+		case <-m.ctx.Done():
+			return
+		case <-deadline.C:
+			return
+		case <-ticker.C:
+			m.tryRefreshRepo(m.ctx, repoID)
+		}
+	}
 }
 
 // ClientFor returns an active Client for repoID, starting its server if necessary.
@@ -453,18 +484,15 @@ func (m *Manager) refreshRepoLocked(ctx context.Context, mr *managedRepo, includ
 		return
 	}
 
-	tasks, tasksErr := cli.ListTasks(rctx)
-
 	mr.mu.RLock()
 	needAlgos := mr.state.Algorithms == nil
+	cliHelper := mr.cli
 	mr.mu.RUnlock()
 
-	var algos *SupportedAlgorithmsResponse
-	if needAlgos {
-		algos, _ = cli.SupportedAlgorithms(rctx)
-	}
-
 	var (
+		tasks       []TaskInfo
+		tasksErr    error
+		algos       *SupportedAlgorithmsResponse
 		sources     *SourcesResponse
 		policies    []*PolicyListEntry
 		mounts      []*MountedSnapshot
@@ -476,40 +504,61 @@ func (m *Manager) refreshRepoLocked(ctx context.Context, mr *managedRepo, includ
 		cstats      *ContentStats
 	)
 
+	var fetchWG sync.WaitGroup
+	fetchWG.Add(1)
+	go func() {
+		defer fetchWG.Done()
+		tasks, tasksErr = cli.ListTasks(rctx)
+	}()
+	if needAlgos {
+		fetchWG.Add(1)
+		go func() {
+			defer fetchWG.Done()
+			algos, _ = cli.SupportedAlgorithms(rctx)
+		}()
+	}
+
 	if status.Connected {
-		sources, _ = cli.ListSources(rctx)
-		if sources != nil && len(sources.Sources) > 1 {
-			slices.SortFunc(sources.Sources, func(a, b *SourceStatus) int {
-				return strings.Compare(a.Source.String(), b.Source.String())
-			})
-		}
-		policies, _ = cli.ListPolicies(rctx)
-		mounts, mountsErr = cli.ListMounts(rctx)
+		fetchWG.Add(3)
+		go func() {
+			defer fetchWG.Done()
+			sResp, _ := cli.ListSources(rctx)
+			if sResp != nil && len(sResp.Sources) > 1 {
+				slices.SortFunc(sResp.Sources, func(a, b *SourceStatus) int {
+					return strings.Compare(a.Source.String(), b.Source.String())
+				})
+			}
+			sources = sResp
+		}()
+		go func() {
+			defer fetchWG.Done()
+			policies, _ = cli.ListPolicies(rctx)
+		}()
+		go func() {
+			defer fetchWG.Done()
+			mounts, mountsErr = cli.ListMounts(rctx)
+		}()
 		if includeHeavy {
-			mr.mu.RLock()
-			cliHelper := mr.cli
-			mr.mu.RUnlock()
-			var heavyWG sync.WaitGroup
-			heavyWG.Add(4)
+			fetchWG.Add(4)
 			go func() {
-				defer heavyWG.Done()
+				defer fetchWG.Done()
 				throttle, _ = cli.GetThrottle(rctx)
 			}()
 			go func() {
-				defer heavyWG.Done()
+				defer fetchWG.Done()
 				profiles, profilesErr = cli.ListNotificationProfiles(rctx)
 			}()
 			go func() {
-				defer heavyWG.Done()
+				defer fetchWG.Done()
 				maint, _ = cliHelper.GetMaintenanceInfo(rctx)
 			}()
 			go func() {
-				defer heavyWG.Done()
+				defer fetchWG.Done()
 				cstats, _ = cliHelper.GetContentStats(rctx)
 			}()
-			heavyWG.Wait()
 		}
 	}
+	fetchWG.Wait()
 
 	mr.mu.Lock()
 	repoID := mr.profile.ID
@@ -699,7 +748,8 @@ func (m *Manager) pollLoop() {
 					continue
 				}
 				if busy || ticks%3 == 0 {
-					m.tryRefreshRepo(m.ctx, id)
+					// Refresh each running repository independently so one slow remote backend never stalls another.
+					go m.tryRefreshRepo(m.ctx, id)
 				}
 			}
 		}

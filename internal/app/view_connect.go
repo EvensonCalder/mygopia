@@ -1,10 +1,10 @@
 // @scope.file app.view_connect
-// @hash sha256:213366e6416b815f
+// @hash sha256:62bcbd54b3c9423e
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
 // @ref default config.store sha256:add1bd0d0a6c1212
 // @ref default kopia.client sha256:c1253141ff6ec455
-// @ref default kopia.manager sha256:8e9544af3ec965fd
+// @ref default kopia.manager sha256:c3304fcdd20012d4
 // @ref default kopia.types sha256:06dd81559d688041
 // @ref default app.core sha256:ffd85a91559c3110
 // @ref default app.icons sha256:639721f195807998
@@ -263,10 +263,19 @@ func (a *App) renderRepoConnecting() {
 						a.bumpState()
 					})
 					ui.PrimaryButton(locales.RetryConnection()).OnClick(func() {
-						if a.manager != nil {
-							a.manager.StopRepo(prof.ID)
-						}
-						a.activateRepo(prof.ID)
+						repoID := prof.ID
+						a.repoActivating = true
+						a.bumpState()
+						go func() {
+							if a.manager != nil {
+								a.manager.StopRepo(repoID)
+							}
+							a.uiUpdate(func() {
+								if a.settings.ActiveRepoID == repoID {
+									a.activateRepo(repoID)
+								}
+							})
+						}()
 					})
 				})
 			}).Style(style.Width(520), style.Gap(14))

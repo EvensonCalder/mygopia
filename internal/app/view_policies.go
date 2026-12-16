@@ -4,13 +4,13 @@
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
 // @ref default config.store sha256:add1bd0d0a6c1212
 // @ref default kopia.client sha256:c1253141ff6ec455
-// @ref default kopia.manager sha256:8e9544af3ec965fd
+// @ref default kopia.manager sha256:c3304fcdd20012d4
 // @ref default kopia.types sha256:06dd81559d688041
 // @ref default app.cache sha256:071637d041aabb5a
 // @ref default app.core sha256:ffd85a91559c3110
 // @ref default app.signals sha256:97e939efffd20a9f
 // @ref default app.theme sha256:4dcb782a392be18d
-// @ref default app.view_connect sha256:213366e6416b815f
+// @ref default app.view_connect sha256:62bcbd54b3c9423e
 // Retention, scheduling, compression, ignore-rule, error-handling, and hook policy editor view.
 
 package app

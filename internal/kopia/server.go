@@ -1,5 +1,5 @@
 // @scope.file kopia.server
-// @hash sha256:283407c82903e997
+// @hash sha256:9e15e449ae1a9fbc
 // @implements spec.kopia_engine sha256:44f993b3db7e5386
 // @ref default config.store sha256:add1bd0d0a6c1212
 // @ref default kopia.client sha256:c1253141ff6ec455
@@ -84,6 +84,8 @@ func (s *ServerRunner) SetRcloneBinary(bin string) {
 }
 
 // Start launches `kopia server start` and waits until its ephemeral HTTPS API is ready.
+// If the subprocess exits prematurely during startup (for example, a transient LAN WebDAV
+// keep-alive drop before the API binds), Start automatically retries up to 2 additional times.
 func (s *ServerRunner) Start(ctx context.Context) (*Client, error) {
 	s.startMu.Lock()
 	defer s.startMu.Unlock()
@@ -102,6 +104,31 @@ func (s *ServerRunner) Start(ctx context.Context) (*Client, error) {
 		return nil, fmt.Errorf("create config directory: %w", err)
 	}
 
+	const maxAttempts = 3
+	backoffs := []time.Duration{250 * time.Millisecond, 600 * time.Millisecond}
+	var lastErr error
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		if attempt > 0 {
+			wait := backoffs[min(attempt-1, len(backoffs)-1)]
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(wait):
+			}
+		}
+		cli, retryable, err := s.startOnce(ctx, bin, rcloneBin)
+		if err == nil {
+			return cli, nil
+		}
+		lastErr = err
+		if !retryable || ctx.Err() != nil {
+			return nil, err
+		}
+	}
+	return nil, lastErr
+}
+
+func (s *ServerRunner) startOnce(ctx context.Context, bin, rcloneBin string) (*Client, bool, error) {
 	args := []string{
 		"server", "start",
 		"--ui",
@@ -129,37 +156,39 @@ func (s *ServerRunner) Start(ctx context.Context) (*Client, error) {
 	cmd.Env = config.SubprocessEnv(bin, rcloneBin)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return nil, fmt.Errorf("create stdin pipe: %w", err)
+		return nil, false, fmt.Errorf("create stdin pipe: %w", err)
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		_ = stdin.Close()
-		return nil, fmt.Errorf("create stdout pipe: %w", err)
+		return nil, false, fmt.Errorf("create stdout pipe: %w", err)
 	}
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		_ = stdin.Close()
-		return nil, fmt.Errorf("create stderr pipe: %w", err)
+		return nil, false, fmt.Errorf("create stderr pipe: %w", err)
 	}
 
 	if err := cmd.Start(); err != nil {
 		_ = stdin.Close()
-		return nil, fmt.Errorf("start kopia server: %w", err)
+		return nil, false, fmt.Errorf("start kopia server: %w", err)
 	}
 
 	doneCh := make(chan struct{})
+	exitErrCh := make(chan error, 1)
 	readyCh := make(chan struct{})
 	notifySem := make(chan struct{}, 4)
 	var readyOnce sync.Once
 
 	var (
-		paramMu  sync.Mutex
-		isReady  bool
-		srvAddr  string
-		srvPass  string
-		ctrlPass string
-		certPEM  []byte
-		certSHA  string
+		paramMu      sync.Mutex
+		isReady      bool
+		srvAddr      string
+		srvPass      string
+		ctrlPass     string
+		certPEM      []byte
+		certSHA      string
+		startupLines []string
 	)
 
 	checkReady := func() {
@@ -238,6 +267,16 @@ func (s *ServerRunner) Start(ctx context.Context) (*Client, error) {
 				return
 			}
 		}
+		paramMu.Lock()
+		if !isReady {
+			if len(startupLines) >= 8 {
+				copy(startupLines, startupLines[1:])
+				startupLines[len(startupLines)-1] = trimmed
+			} else {
+				startupLines = append(startupLines, trimmed)
+			}
+		}
+		paramMu.Unlock()
 		s.appendLog(trimmed)
 	}
 
@@ -258,8 +297,9 @@ func (s *ServerRunner) Start(ctx context.Context) (*Client, error) {
 	go func() {
 		pipeWG.Wait()
 		waitErr := cmd.Wait()
+		exitErrCh <- waitErr
 		s.mu.Lock()
-		if s.cmd == cmd {
+		if s.cmd == nil || s.cmd == cmd {
 			s.running = false
 			s.exitErr = waitErr
 			s.client = nil
@@ -282,13 +322,21 @@ func (s *ServerRunner) Start(ctx context.Context) (*Client, error) {
 	select {
 	case <-readyCh:
 	case <-doneCh:
-		s.mu.RLock()
-		wErr := s.exitErr
-		s.mu.RUnlock()
-		return nil, fmt.Errorf("kopia server exited during startup: %w", wErr)
+		wErr := <-exitErrCh
+		_ = stdin.Close()
+		paramMu.Lock()
+		tail := ""
+		for i := len(startupLines) - 1; i >= 0; i-- {
+			if l := strings.TrimSpace(startupLines[i]); l != "" {
+				tail = l
+				break
+			}
+		}
+		paramMu.Unlock()
+		return nil, true, formatStartupExitError(wErr, tail)
 	case <-startCtx.Done():
 		killAndWait()
-		return nil, fmt.Errorf("timed out waiting for kopia server startup")
+		return nil, false, fmt.Errorf("timed out waiting for kopia server startup")
 	}
 
 	paramMu.Lock()
@@ -302,18 +350,18 @@ func (s *ServerRunner) Start(ctx context.Context) (*Client, error) {
 	parsedURL, parseErr := url.Parse(normAddr)
 	if parseErr != nil || parsedURL.Scheme != "https" || parsedURL.Hostname() != "127.0.0.1" {
 		killAndWait()
-		return nil, fmt.Errorf("refusing non-loopback or non-HTTPS kopia server address %q", addr)
+		return nil, false, fmt.Errorf("refusing non-loopback or non-HTTPS kopia server address %q", addr)
 	}
 	if sha != "" {
 		block, _ := pem.Decode(pemBytes)
 		if block == nil {
 			killAndWait()
-			return nil, fmt.Errorf("invalid kopia server certificate PEM")
+			return nil, false, fmt.Errorf("invalid kopia server certificate PEM")
 		}
 		sum := sha256.Sum256(block.Bytes)
 		if !strings.EqualFold(hex.EncodeToString(sum[:]), sha) {
 			killAndWait()
-			return nil, fmt.Errorf("kopia server certificate SHA256 mismatch")
+			return nil, false, fmt.Errorf("kopia server certificate SHA256 mismatch")
 		}
 	}
 
@@ -326,7 +374,7 @@ func (s *ServerRunner) Start(ctx context.Context) (*Client, error) {
 	})
 	if err != nil {
 		killAndWait()
-		return nil, err
+		return nil, false, err
 	}
 
 	s.mu.Lock()
@@ -340,7 +388,21 @@ func (s *ServerRunner) Start(ctx context.Context) (*Client, error) {
 	s.exitErr = nil
 	s.mu.Unlock()
 
-	return cli, nil
+	return cli, false, nil
+}
+
+func formatStartupExitError(waitErr error, lastLine string) error {
+	lastLine = strings.TrimSpace(lastLine)
+	if waitErr != nil {
+		if lastLine != "" {
+			return fmt.Errorf("kopia server exited during startup (%w): %s", waitErr, lastLine)
+		}
+		return fmt.Errorf("kopia server exited during startup: %w", waitErr)
+	}
+	if lastLine != "" {
+		return fmt.Errorf("kopia server exited unexpectedly during startup: %s", lastLine)
+	}
+	return fmt.Errorf("kopia server exited unexpectedly during startup")
 }
 
 // Client returns the active HTTP client if the server is running.
