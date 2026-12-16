@@ -49,3 +49,18 @@ func TestFormatStartupExitErrorNeverPrintsNilVerb(t *testing.T) {
 		})
 	}
 }
+
+func TestPickErrorSummaryLinePrefersPanicOverStackFrame(t *testing.T) {
+	lines := []string{
+		"Server will close when stdin is closed...",
+		"panic: runtime error: invalid memory address or nil pointer dereference",
+		"[signal SIGSEGV: segmentation violation]",
+		"github.com/studio-b12/gowebdav.(*negoAuth).Verify(...)",
+		"golang.org/x/sync@v0.21.0/errgroup/errgroup.go:78 +0x98",
+	}
+	got := pickErrorSummaryLine(lines)
+	want := "panic: runtime error: invalid memory address or nil pointer dereference"
+	if got != want {
+		t.Fatalf("pickErrorSummaryLine = %q, want %q", got, want)
+	}
+}

@@ -1,5 +1,5 @@
 // @scope.file kopia.server
-// @hash sha256:9e15e449ae1a9fbc
+// @hash sha256:34a91cc7439819ec
 // @implements spec.kopia_engine sha256:44f993b3db7e5386
 // @ref default config.store sha256:add1bd0d0a6c1212
 // @ref default kopia.client sha256:c1253141ff6ec455
@@ -43,6 +43,7 @@ type ServerRunner struct {
 	configFile string
 	logDir     string
 	onNotify   func(DesktopNotificationPayload)
+	onExit     func(err error, summary string)
 
 	startMu    sync.Mutex
 	mu         sync.RWMutex
@@ -54,6 +55,7 @@ type ServerRunner struct {
 	address    string
 	certSHA256 string
 	running    bool
+	stopping   bool
 	logs       []string
 	exitErr    error
 	doneCh     chan struct{}
@@ -83,6 +85,13 @@ func (s *ServerRunner) SetRcloneBinary(bin string) {
 	s.mu.Unlock()
 }
 
+// SetOnExit registers a callback invoked when a previously running kopia server exits unexpectedly.
+func (s *ServerRunner) SetOnExit(fn func(err error, summary string)) {
+	s.mu.Lock()
+	s.onExit = fn
+	s.mu.Unlock()
+}
+
 // Start launches `kopia server start` and waits until its ephemeral HTTPS API is ready.
 // If the subprocess exits prematurely during startup (for example, a transient LAN WebDAV
 // keep-alive drop before the API binds), Start automatically retries up to 2 additional times.
@@ -104,8 +113,8 @@ func (s *ServerRunner) Start(ctx context.Context) (*Client, error) {
 		return nil, fmt.Errorf("create config directory: %w", err)
 	}
 
-	const maxAttempts = 3
-	backoffs := []time.Duration{250 * time.Millisecond, 600 * time.Millisecond}
+	const maxAttempts = 5
+	backoffs := []time.Duration{150 * time.Millisecond, 250 * time.Millisecond, 400 * time.Millisecond, 600 * time.Millisecond}
 	var lastErr error
 	for attempt := 0; attempt < maxAttempts; attempt++ {
 		if attempt > 0 {
@@ -269,7 +278,7 @@ func (s *ServerRunner) startOnce(ctx context.Context, bin, rcloneBin string) (*C
 		}
 		paramMu.Lock()
 		if !isReady {
-			if len(startupLines) >= 8 {
+			if len(startupLines) >= 64 {
 				copy(startupLines, startupLines[1:])
 				startupLines[len(startupLines)-1] = trimmed
 			} else {
@@ -298,14 +307,25 @@ func (s *ServerRunner) startOnce(ctx context.Context, bin, rcloneBin string) (*C
 		pipeWG.Wait()
 		waitErr := cmd.Wait()
 		exitErrCh <- waitErr
+		var exitCB func(error, string)
+		var summary string
 		s.mu.Lock()
+		wasRunning := s.cmd == cmd && s.running
+		intentional := s.stopping
 		if s.cmd == nil || s.cmd == cmd {
 			s.running = false
 			s.exitErr = waitErr
 			s.client = nil
 		}
+		if wasRunning && !intentional {
+			exitCB = s.onExit
+			summary = pickErrorSummaryLine(s.logs)
+		}
 		s.mu.Unlock()
 		close(doneCh)
+		if exitCB != nil {
+			exitCB(waitErr, summary)
+		}
 	}()
 
 	killAndWait := func() {
@@ -325,13 +345,7 @@ func (s *ServerRunner) startOnce(ctx context.Context, bin, rcloneBin string) (*C
 		wErr := <-exitErrCh
 		_ = stdin.Close()
 		paramMu.Lock()
-		tail := ""
-		for i := len(startupLines) - 1; i >= 0; i-- {
-			if l := strings.TrimSpace(startupLines[i]); l != "" {
-				tail = l
-				break
-			}
-		}
+		tail := pickErrorSummaryLine(startupLines)
 		paramMu.Unlock()
 		return nil, true, formatStartupExitError(wErr, tail)
 	case <-startCtx.Done():
@@ -384,11 +398,35 @@ func (s *ServerRunner) startOnce(ctx context.Context, bin, rcloneBin string) (*C
 	s.address = addr
 	s.certSHA256 = sha
 	s.running = true
+	s.stopping = false
 	s.doneCh = doneCh
 	s.exitErr = nil
 	s.mu.Unlock()
 
 	return cli, false, nil
+}
+
+// pickErrorSummaryLine extracts the most diagnostic line from kopia stderr/logs, preferring
+// Go panic headers or explicit ERROR lines over trailing stack trace frames.
+func pickErrorSummaryLine(lines []string) string {
+	for i := len(lines) - 1; i >= 0; i-- {
+		l := strings.TrimSpace(lines[i])
+		if strings.HasPrefix(l, "panic:") || strings.HasPrefix(l, "fatal error:") {
+			return l
+		}
+	}
+	for i := len(lines) - 1; i >= 0; i-- {
+		l := strings.TrimSpace(lines[i])
+		if strings.HasPrefix(l, "ERROR ") || strings.Contains(l, "ERROR ") {
+			return l
+		}
+	}
+	for i := len(lines) - 1; i >= 0; i-- {
+		if l := strings.TrimSpace(lines[i]); l != "" {
+			return l
+		}
+	}
+	return ""
 }
 
 func formatStartupExitError(waitErr error, lastLine string) error {
@@ -463,6 +501,7 @@ func (s *ServerRunner) Stop() {
 	stdin := s.stdin
 	done := s.doneCh
 	running := s.running
+	s.stopping = true
 	s.stdin = nil
 	s.client = nil
 	s.mu.Unlock()

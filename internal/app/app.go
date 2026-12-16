@@ -1,5 +1,5 @@
 // @scope.file app.core
-// @hash sha256:ffd85a91559c3110
+// @hash sha256:c0191c2d2b91e8bb
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
@@ -7,7 +7,7 @@
 // @ref default config.store sha256:add1bd0d0a6c1212
 // @ref default index.engine sha256:1aea8ec7725d31ae
 // @ref default kopia.client sha256:c1253141ff6ec455
-// @ref default kopia.manager sha256:c3304fcdd20012d4
+// @ref default kopia.manager sha256:c66ee1f41b67a67c
 // @ref default kopia.types sha256:06dd81559d688041
 // @ref default app.cache sha256:071637d041aabb5a
 // @ref default app.command_palette sha256:5c37de0303a0f7ee
@@ -1317,7 +1317,7 @@ func (a *App) isRepoActivelyConnecting(prof config.RepoProfile, st kopia.RepoSna
 	return a.repoActivating ||
 		st.Starting ||
 		(st.ServerRunning && st.Status == nil && st.LastError == "") ||
-		(st.Status != nil && st.Status.InitRepoTaskID != "") ||
+		(st.ServerRunning && st.Status != nil && st.Status.InitRepoTaskID != "") ||
 		(st.ServerRunning && !st.Connected() && st.LastError == "")
 }
 

@@ -8,7 +8,7 @@
 // @ref default index.search sha256:dee0e6b0225186a9
 // @ref default kopia.cli sha256:f11fd6c9a799ad7e
 // @ref default kopia.client sha256:c1253141ff6ec455
-// @ref default kopia.manager sha256:c3304fcdd20012d4
+// @ref default kopia.manager sha256:c66ee1f41b67a67c
 // @ref default kopia.task_history sha256:ef3b7dfb49128887
 // @ref default kopia.types sha256:06dd81559d688041
 // @ref default service.types sha256:0eb9d36f6e74d335

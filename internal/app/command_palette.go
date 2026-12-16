@@ -6,7 +6,7 @@
 // @ref default config.store sha256:add1bd0d0a6c1212
 // @ref default index.engine sha256:1aea8ec7725d31ae
 // @ref default index.search sha256:dee0e6b0225186a9
-// @ref default app.core sha256:ffd85a91559c3110
+// @ref default app.core sha256:c0191c2d2b91e8bb
 // @ref default app.signals sha256:97e939efffd20a9f
 // @ref default app.theme sha256:4dcb782a392be18d
 // @ref default app.view_backups sha256:8eb3e2d53a0e5e1b

@@ -1,10 +1,10 @@
 // @scope.file kopia.manager
-// @hash sha256:c3304fcdd20012d4
+// @hash sha256:c66ee1f41b67a67c
 // @implements spec.kopia_engine sha256:44f993b3db7e5386
 // @ref default config.store sha256:add1bd0d0a6c1212
 // @ref default kopia.cli sha256:f11fd6c9a799ad7e
 // @ref default kopia.client sha256:c1253141ff6ec455
-// @ref default kopia.server sha256:9e15e449ae1a9fbc
+// @ref default kopia.server sha256:34a91cc7439819ec
 // @ref default kopia.task_history sha256:ef3b7dfb49128887
 // @ref default kopia.types sha256:06dd81559d688041
 // Multi-repository Kopia server lifecycle coordinator and background state poller.
@@ -89,8 +89,9 @@ type managedRepo struct {
 	refreshMu       sync.Mutex
 	refreshInFlight atomic.Bool
 
-	mu    sync.RWMutex
-	state RepoSnapshotState
+	mu               sync.RWMutex
+	state            RepoSnapshotState
+	autoRestartCount int
 }
 
 func (mr *managedRepo) runnerRef() *ServerRunner {
@@ -233,6 +234,9 @@ func (m *Manager) SyncProfiles(profiles []config.RepoProfile) {
 			}
 		})
 		r.SetRcloneBinary(m.rcloneBin)
+		r.SetOnExit(func(waitErr error, summary string) {
+			m.handleRunnerExit(mr, waitErr, summary)
+		})
 		return r
 	}
 
@@ -314,6 +318,7 @@ func (m *Manager) EnsureStarted(ctx context.Context, repoID string) (*Client, er
 	mr.mu.Lock()
 	mr.state.Starting = true
 	mr.state.LastError = ""
+	mr.autoRestartCount = 0
 	mr.mu.Unlock()
 	runner.SetKopiaBinary(bin)
 	m.notifyChange()
@@ -368,6 +373,73 @@ func (m *Manager) watchInitialConnect(repoID string) {
 			m.tryRefreshRepo(m.ctx, repoID)
 		}
 	}
+}
+
+// handleRunnerExit reconciles repository state immediately when a kopia server process crashes
+// after becoming ready (for example, an upstream WebDAV panic during --async-repo-connect).
+// If the crash happens during initial connect, it transparently auto-restarts up to 4 times.
+func (m *Manager) handleRunnerExit(mr *managedRepo, waitErr error, summary string) {
+	if mr == nil || m.ctx.Err() != nil {
+		return
+	}
+	runner := mr.runnerRef()
+	mr.mu.Lock()
+	repoID := mr.profile.ID
+	wasConnected := mr.state.Connected()
+	canAutoRestart := !wasConnected && mr.autoRestartCount < 4
+	mr.state.ServerRunning = false
+	mr.state.ServerLogs = runner.Logs()
+	if canAutoRestart {
+		mr.autoRestartCount++
+		mr.state.Starting = true
+		mr.state.LastError = ""
+	} else {
+		mr.state.Starting = false
+		if mr.state.Status != nil {
+			cp := *mr.state.Status
+			cp.Connected = false
+			cp.InitRepoTaskID = ""
+			mr.state.Status = &cp
+		}
+		mr.state.LastError = formatStartupExitError(waitErr, summary).Error()
+	}
+	mr.mu.Unlock()
+	m.notifyChange()
+
+	if !canAutoRestart {
+		return
+	}
+	go func() {
+		select {
+		case <-m.ctx.Done():
+			return
+		case <-time.After(250 * time.Millisecond):
+		}
+		rctx, cancel := context.WithTimeout(m.ctx, 20*time.Second)
+		defer cancel()
+		_, err := runner.Start(rctx)
+		mr.mu.Lock()
+		mr.state.Starting = false
+		mr.state.ServerRunning = runner.Running()
+		mr.state.ServerAddress = runner.Address()
+		mr.state.ServerLogs = runner.Logs()
+		if err != nil {
+			if mr.state.Status != nil {
+				cp := *mr.state.Status
+				cp.Connected = false
+				cp.InitRepoTaskID = ""
+				mr.state.Status = &cp
+			}
+			mr.state.LastError = err.Error()
+		}
+		mr.mu.Unlock()
+		if err != nil {
+			m.notifyChange()
+			return
+		}
+		m.RefreshRepo(rctx, repoID, false)
+		go m.watchInitialConnect(repoID)
+	}()
 }
 
 // ClientFor returns an active Client for repoID, starting its server if necessary.
@@ -735,7 +807,26 @@ func (m *Manager) pollLoop() {
 
 			for _, id := range ids {
 				mr := m.getManaged(id)
-				if mr == nil || mr.refreshInFlight.Load() || !mr.runnerRef().Running() {
+				if mr == nil || mr.refreshInFlight.Load() {
+					continue
+				}
+				if !mr.runnerRef().Running() {
+					// Reconcile stale ServerRunning/InitRepoTaskID if the server died outside an active poll.
+					mr.mu.Lock()
+					stale := !mr.state.Starting && (mr.state.ServerRunning || (mr.state.Status != nil && mr.state.Status.InitRepoTaskID != ""))
+					if stale {
+						mr.state.ServerRunning = false
+						if mr.state.Status != nil {
+							cp := *mr.state.Status
+							cp.Connected = false
+							cp.InitRepoTaskID = ""
+							mr.state.Status = &cp
+						}
+					}
+					mr.mu.Unlock()
+					if stale {
+						m.notifyChange()
+					}
 					continue
 				}
 				mr.mu.RLock()

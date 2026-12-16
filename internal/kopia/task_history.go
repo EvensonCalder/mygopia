@@ -1,7 +1,7 @@
 // @scope.file kopia.task_history
 // @hash sha256:ef3b7dfb49128887
 // @implements spec.kopia_engine sha256:44f993b3db7e5386
-// @ref default kopia.manager sha256:c3304fcdd20012d4
+// @ref default kopia.manager sha256:c66ee1f41b67a67c
 // @ref default kopia.types sha256:06dd81559d688041
 // Persistent per-repository task summary and log history store surviving app restarts.
 
