@@ -13,7 +13,7 @@
 // @ref default app.command_palette sha256:773591e54bc4c924
 // @ref default app.fda_darwin sha256:ed322570bf45fcfc
 // @ref default app.fda_other sha256:4d634706dad1b06e
-// @ref default app.core sha256:aa7838312eea0d1a
+// @ref default app.core sha256:ff1528fa880e29a3
 // @ref default app.locale sha256:0ce2d55e5d85d9b3
 // @ref default app.signals sha256:97e939efffd20a9f
 // @ref default app.theme sha256:4dcb782a392be18d

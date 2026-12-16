@@ -8,7 +8,7 @@
 // @ref default kopia.client sha256:c1253141ff6ec455
 // @ref default kopia.manager sha256:c66ee1f41b67a67c
 // @ref default kopia.types sha256:06dd81559d688041
-// @ref default app.core sha256:aa7838312eea0d1a
+// @ref default app.core sha256:ff1528fa880e29a3
 // Coalesced singleflight RPC loaders, multi-source snapshot/policy hot caches, upfront >=0.3s cost estimation, and 60fps memoization.
 
 package app

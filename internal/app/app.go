@@ -1,5 +1,5 @@
 // @scope.file app.core
-// @hash sha256:aa7838312eea0d1a
+// @hash sha256:ff1528fa880e29a3
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
@@ -479,7 +479,7 @@ func (a *App) SeedSnapshotsAndEntries(sourceStr string, snaps []*kopia.Snapshot,
 }
 
 // AppVersion is the current application version of Mygopia.
-const AppVersion = "0.4.0"
+const AppVersion = "0.4.1"
 
 // RunDesktop launches the native desktop application window, menus, tray, and lifecycle hooks.
 func RunDesktop() error {

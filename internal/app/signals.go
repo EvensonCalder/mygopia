@@ -3,7 +3,7 @@
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
-// @ref default app.core sha256:aa7838312eea0d1a
+// @ref default app.core sha256:ff1528fa880e29a3
 // @ref default app.locale sha256:0ce2d55e5d85d9b3
 // Reactive MyGo 1.0 signal registry, change-only watch helpers, form field bindings, and async file/directory pickers.
 

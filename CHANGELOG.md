@@ -2,6 +2,24 @@
 
 All notable changes to **Mygopia** are documented in this file.
 
+## [0.4.1] - 2026-12-16
+
+### Added
+- **Edit Repository Configuration Modal (`internal/app/view_connect.go`, `internal/app/app.go`, `internal/app/command_palette.go`)**:
+  - Added **Edit Configuration…** entry points in the sidebar repository switcher menu/context menu, connecting/error card, Repository Overview card, and `⌘K` Command Palette across all 7 locales.
+  - Pre-fills existing repository settings (name, storage provider, URL, bucket/path, credentials, Rclone/SFTP options, description, read-only flag) directly from Kopia's `.config` file.
+  - Supports **Save Name Only** (instant rename without re-entering repository password or disconnecting) and **Save & Reconnect** with automatic `.mygopia.bak` config backup and rollback on connection errors.
+
+### Changed
+- **Full-Width Sidebar Repository Switcher & Aligned Dropdown (`internal/app/app.go`)**: Removed the redundant `+` button beside the sidebar repository switcher so the repository button fills the sidebar width and its dropdown menu aligns pixel-for-pixel with the button width (dynamically tracking sidebar resizes).
+- **Parallel Multi-Repository Polling & Faster Initial Connect (`internal/kopia/manager.go`)**: Switched background repository polling to per-repository concurrent goroutines, parallelized per-refresh Kopia API calls (`ListTasks`, `SupportedAlgorithms`, `ListSources`, `ListPolicies`, `ListMounts`), and added a fast `400ms` initial connect watcher so one slow remote backend never stalls another.
+
+### Fixed
+- **Live Repository Sync Between GUI, Disk, and MCP Sessions (`internal/service/service.go`, `internal/app/`)**: Routed all GUI settings persistence through `persistSettings()` / `syncIPCSettings()`, added `settings.json` mtime change detection and live `repository*.config` auto-discovery in `service.Service`, and bumped GUI `stateRev` on MCP-initiated settings updates.
+- **Kopia Server Startup Crash Detection & Recovery (`internal/kopia/server.go`, `internal/kopia/manager.go`, `internal/app/app.go`, `internal/app/view_connect.go`)**:
+  - Fixed `ServerRunner.Start` dropping `waitErr` during startup (`kopia server exited during startup: %!w(<nil>)`), added panic/error summary line extraction (`pickErrorSummaryLine`), and added automatic short-backoff startup/post-ready crash recovery retries (protecting against transient LAN WebDAV / upstream `gowebdav` crashes).
+  - Guarded `isRepoActivelyConnecting` with `st.ServerRunning` and wired `ServerRunner.SetOnExit` so crashed Kopia servers never leave the UI stuck on "Connecting to repository…", and moved the Retry button's `StopRepo` call off the main UI thread.
+
 ## [0.4.0] - 2026-12-16
 
 ### Added
