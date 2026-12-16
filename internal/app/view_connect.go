@@ -1,12 +1,12 @@
 // @scope.file app.view_connect
-// @hash sha256:09aab3e63b0eb131
+// @hash sha256:213366e6416b815f
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
 // @ref default config.store sha256:add1bd0d0a6c1212
 // @ref default kopia.client sha256:c1253141ff6ec455
 // @ref default kopia.manager sha256:8e9544af3ec965fd
 // @ref default kopia.types sha256:06dd81559d688041
-// @ref default app.core sha256:eeb7ee4fa08cb614
+// @ref default app.core sha256:ffd85a91559c3110
 // @ref default app.icons sha256:639721f195807998
 // @ref default app.signals sha256:97e939efffd20a9f
 // @ref default app.theme sha256:4dcb782a392be18d
@@ -844,7 +844,7 @@ func (a *App) submitConnectOrCreate() {
 			a.settings.ActiveRepoID = createdProf.ID
 			targetRepoID = createdProf.ID
 		}
-		_ = config.Save(a.userDataDir, a.settings)
+		a.persistSettings()
 		if a.manager != nil {
 			a.manager.SyncProfiles(a.settings.Repositories)
 		}
@@ -910,7 +910,7 @@ func (a *App) submitConnectOrCreate() {
 			a.connectModalOpenSig.Set(false)
 			bumpSig(a.connectRevSig)
 			a.settings.Repositories = config.DiscoverProfiles(a.settings.Repositories, a.settings.EffectiveConfigDir())
-			_ = config.Save(a.userDataDir, a.settings)
+			a.persistSettings()
 			if a.manager != nil {
 				a.manager.SyncProfiles(a.settings.Repositories)
 			}

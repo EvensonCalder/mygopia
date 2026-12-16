@@ -1,5 +1,5 @@
 // @scope.file app.view_tasks_repo_settings
-// @hash sha256:c59bcac763cba6fe
+// @hash sha256:37743216f6038600
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
@@ -13,11 +13,11 @@
 // @ref default app.command_palette sha256:5c37de0303a0f7ee
 // @ref default app.fda_darwin sha256:ed322570bf45fcfc
 // @ref default app.fda_other sha256:4d634706dad1b06e
-// @ref default app.core sha256:eeb7ee4fa08cb614
+// @ref default app.core sha256:ffd85a91559c3110
 // @ref default app.locale sha256:0ce2d55e5d85d9b3
 // @ref default app.signals sha256:97e939efffd20a9f
 // @ref default app.theme sha256:4dcb782a392be18d
-// @ref default app.view_connect sha256:09aab3e63b0eb131
+// @ref default app.view_connect sha256:213366e6416b815f
 // @ref default app.view_diff sha256:ba494c208a5ff0aa
 // Tasks/logs inspector, repository settings (format, bandwidth, maintenance, notifications), and app preferences view.
 
@@ -651,6 +651,7 @@ func (a *App) disconnectRepoAction() {
 		a.manager.RefreshRepo(ctx, repoID, false)
 		a.uiUpdate(func() {
 			a.settings.Repositories = config.DiscoverProfiles(a.settings.Repositories, a.settings.EffectiveConfigDir())
+			a.syncIPCSettings()
 			if a.manager != nil {
 				a.manager.SyncProfiles(a.settings.Repositories)
 			}
@@ -966,7 +967,7 @@ func (a *App) applyAppearanceImmediately() {
 	if a.desktopRunning && a.window != nil {
 		applyNativeThemeSource(a.settings.Theme)
 	}
-	_ = config.Save(a.userDataDir, a.settings)
+	a.persistSettings()
 }
 
 func (a *App) applyAccentImmediately(accentKey string) {
@@ -975,7 +976,7 @@ func (a *App) applyAccentImmediately(accentKey string) {
 	if a.accentSig != nil {
 		a.accentSig.Set(a.settings.AccentColor)
 	}
-	_ = config.Save(a.userDataDir, a.settings)
+	a.persistSettings()
 }
 
 func (a *App) applyUIScaleImmediately() {
@@ -986,7 +987,7 @@ func (a *App) applyUIScaleImmediately() {
 	if a.uiScaleSig != nil {
 		a.uiScaleSig.Set(a.settings.UIScale)
 	}
-	_ = config.Save(a.userDataDir, a.settings)
+	a.persistSettings()
 }
 
 // stepUIScale steps interface scale by delta (-1 smaller, +1 larger, 0 reset to Medium).
@@ -1017,7 +1018,7 @@ func (a *App) applyLanguageImmediately() {
 		a.setupMenus()
 		a.refreshTrayMenu()
 	}
-	_ = config.Save(a.userDataDir, a.settings)
+	a.persistSettings()
 }
 
 func (a *App) renderSettingsView() {
@@ -1070,22 +1071,22 @@ func (a *App) renderSettingsView() {
 				})
 			}
 		}
-		_ = config.Save(a.userDataDir, a.settings)
+		a.persistSettings()
 	})
 
 	showMenuBarSig := fieldSignal(&a.settings.ShowInMenuBar, func(bool) {
 		a.syncTrayVisibility()
-		_ = config.Save(a.userDataDir, a.settings)
+		a.persistSettings()
 	})
 	closeToTraySig := fieldSignal(&a.settings.CloseToTray, func(bool) {
-		_ = config.Save(a.userDataDir, a.settings)
+		a.persistSettings()
 	})
 	notifySig := fieldSignal(&a.settings.Notify, func(v bool) {
 		a.notifyAtom.Store(v)
-		_ = config.Save(a.userDataDir, a.settings)
+		a.persistSettings()
 	})
 	autoIndexSig := fieldSignal(&a.settings.AutoIndex, func(bool) {
-		_ = config.Save(a.userDataDir, a.settings)
+		a.persistSettings()
 	})
 
 	cacheLabels := make([]string, len(cacheSizePresets))
@@ -1103,7 +1104,7 @@ func (a *App) renderSettingsView() {
 			}
 		}
 		a.settings.Normalize()
-		_ = config.Save(a.userDataDir, a.settings)
+		a.persistSettings()
 		bumpSig(a.settingsRevSig)
 		if a.indexer != nil {
 			a.indexer.SetMaxCacheMB(a.settings.CacheMaxMB)
@@ -1352,10 +1353,11 @@ func (a *App) renderSettingsView() {
 							a.manager.SetRcloneBinary(resolvedRclone)
 						}
 						a.settings.Repositories = config.DiscoverProfiles(a.settings.Repositories, a.settings.EffectiveConfigDir())
+			a.syncIPCSettings()
 						if a.manager != nil {
 							a.manager.SyncProfiles(a.settings.Repositories)
 						}
-						_ = config.Save(a.userDataDir, a.settings)
+						a.persistSettings()
 						if wasMissingKopia && resolvedKopia != "" && a.settings.ActiveRepoID != "" {
 							a.activateRepo(a.settings.ActiveRepoID)
 						}

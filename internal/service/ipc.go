@@ -1,7 +1,7 @@
 // @scope.file service.ipc
 // @hash sha256:ba8e0360a023371f
 // @implements spec.architecture sha256:4ebf85bc431921b3
-// @ref default service.core sha256:4d4e1a14018c941f
+// @ref default service.core sha256:d58bdf53eaae61a7
 // @ref default service.ipc_unix sha256:0fe2f0cd09da7ee2
 // @ref default service.ipc_windows sha256:ba2ce0c2684f216c
 // Single-user local JSON-RPC IPC server, client, and automatic GUI-first / headless-fallback connector.

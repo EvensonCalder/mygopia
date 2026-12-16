@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -183,5 +185,90 @@ func TestIPCServerCloseWithIdleClientAndRedial(t *testing.T) {
 	}
 	if st.Version != "0.4.0-test" {
 		t.Fatalf("unexpected status after redial: %+v", st)
+	}
+}
+
+func TestServiceLiveRepoSyncViaSyncSettingsAndDiskReload(t *testing.T) {
+	tmp := t.TempDir()
+	kopiaDir := filepath.Join(tmp, "kopia-cfg")
+	if err := os.MkdirAll(kopiaDir, 0o700); err != nil {
+		t.Fatalf("mkdir kopiaDir: %v", err)
+	}
+
+	cfg := config.DefaultSettings()
+	cfg.ConfigDir = kopiaDir
+	cfg.Repositories = []config.RepoProfile{
+		{ID: "repo-1", Name: "Primary", ConfigFile: filepath.Join(kopiaDir, "repository.config"), StorageHint: "filesystem"},
+	}
+	cfg.ActiveRepoID = "repo-1"
+	if err := config.Save(tmp, cfg); err != nil {
+		t.Fatalf("config.Save initial: %v", err)
+	}
+
+	svc, err := New(Options{
+		Version:        "0.4.0-test",
+		UserDataDir:    tmp,
+		CacheDir:       tmp,
+		LogDir:         tmp,
+		Settings:       &cfg,
+		DisableServers: true,
+	})
+	if err != nil {
+		t.Fatalf("service.New: %v", err)
+	}
+	defer svc.Close()
+
+	ctx := context.Background()
+
+	// 1. GUI adds a repo and calls SyncSettings -> ListRepos sees it immediately
+	cfgWithSecond := cfg
+	cfgWithSecond.Repositories = append(slices.Clone(cfg.Repositories), config.RepoProfile{
+		ID: "repo-2", Name: "Cloud Backup", ConfigFile: filepath.Join(kopiaDir, "repository-cloud.config"), StorageHint: "s3: bucket",
+	})
+	svc.SyncSettings(cfgWithSecond)
+
+	repos, err := svc.ListRepos(ctx)
+	if err != nil {
+		t.Fatalf("ListRepos after SyncSettings: %v", err)
+	}
+	if len(repos) != 2 || repos[1].ID != "repo-2" {
+		t.Fatalf("expected repo-2 immediately after SyncSettings, got %+v", repos)
+	}
+
+	// 2. External save to settings.json (e.g. GUI saves while MCP is headless) -> auto-reloads on next ListRepos
+	time.Sleep(15 * time.Millisecond) // ensure filesystem mtime advances
+	cfgWithThird := cfgWithSecond
+	cfgWithThird.Repositories = append(slices.Clone(cfgWithSecond.Repositories), config.RepoProfile{
+		ID: "repo-3", Name: "NAS Archive", ConfigFile: filepath.Join(kopiaDir, "repository-nas.config"), StorageHint: "sftp: nas",
+	})
+	if err := config.Save(tmp, cfgWithThird); err != nil {
+		t.Fatalf("config.Save third: %v", err)
+	}
+	repos, err = svc.ListRepos(ctx)
+	if err != nil {
+		t.Fatalf("ListRepos after disk settings.json change: %v", err)
+	}
+	if len(repos) != 3 || repos[2].ID != "repo-3" {
+		t.Fatalf("expected repo-3 after disk settings.json change, got %+v", repos)
+	}
+
+	// 3. New repository-*.config file created directly in ConfigDir -> auto-discovered on next ListRepos
+	extraCfgPath := filepath.Join(kopiaDir, "repository-extra.config")
+	if err := os.WriteFile(extraCfgPath, []byte(`{"storage":{"type":"filesystem","config":{"path":"/tmp/b"}},"description":"Extra Vault"}`), 0o600); err != nil {
+		t.Fatalf("write extra config: %v", err)
+	}
+	repos, err = svc.ListRepos(ctx)
+	if err != nil {
+		t.Fatalf("ListRepos after new kopia config file: %v", err)
+	}
+	foundExtra := false
+	for _, r := range repos {
+		if r.ConfigFile == extraCfgPath {
+			foundExtra = true
+			break
+		}
+	}
+	if !foundExtra {
+		t.Fatalf("expected auto-discovered %s in ListRepos, got %+v", extraCfgPath, repos)
 	}
 }

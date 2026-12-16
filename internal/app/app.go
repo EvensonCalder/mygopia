@@ -1,5 +1,5 @@
 // @scope.file app.core
-// @hash sha256:eeb7ee4fa08cb614
+// @hash sha256:ffd85a91559c3110
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
@@ -11,7 +11,7 @@
 // @ref default kopia.types sha256:06dd81559d688041
 // @ref default app.cache sha256:071637d041aabb5a
 // @ref default app.command_palette sha256:5c37de0303a0f7ee
-// @ref default service.core sha256:4d4e1a14018c941f
+// @ref default service.core sha256:d58bdf53eaae61a7
 // @ref default service.ipc sha256:ba8e0360a023371f
 // @ref default app.fda_darwin sha256:ed322570bf45fcfc
 // @ref default app.fda_other sha256:4d634706dad1b06e
@@ -20,12 +20,12 @@
 // @ref default app.signals sha256:97e939efffd20a9f
 // @ref default app.theme sha256:4dcb782a392be18d
 // @ref default app.view_backups sha256:8eb3e2d53a0e5e1b
-// @ref default app.view_connect sha256:09aab3e63b0eb131
+// @ref default app.view_connect sha256:213366e6416b815f
 // @ref default app.view_diff sha256:ba494c208a5ff0aa
 // @ref default app.view_policies sha256:a1508ddf3101c100
 // @ref default app.view_search sha256:ce9aefb500a4869a
 // @ref default app.view_snapshots sha256:1ea6208991e5b279
-// @ref default app.view_tasks_repo_settings sha256:c59bcac763cba6fe
+// @ref default app.view_tasks_repo_settings sha256:37743216f6038600
 // Root retained signal-driven desktop application controller, window/tray lifecycle, and two-phase repository refresh.
 
 package app
@@ -637,6 +637,7 @@ func RunDesktop() error {
 					app.applyAppearanceImmediately()
 					app.fdaDismissedSig.Set(nextCfg.DismissFDAPrompt)
 					bumpSig(app.settingsRevSig)
+					bumpSig(app.stateRev)
 				})
 			},
 			OnRepoActivated: func(repoID string) {
@@ -662,6 +663,17 @@ func RunDesktop() error {
 	})
 
 	return mygo.App.Run()
+}
+
+func (a *App) syncIPCSettings() {
+	if a.ipcSvc != nil {
+		a.ipcSvc.SyncSettings(a.settings)
+	}
+}
+
+func (a *App) persistSettings() {
+	_ = config.Save(a.userDataDir, a.settings)
+	a.syncIPCSettings()
 }
 
 func applyNativeThemeSource(mode string) {
@@ -1091,7 +1103,7 @@ func (a *App) removeRepoProfileFromList(repoID string) {
 	if a.settings.ActiveRepoID == repoID {
 		a.activateRepo(kept[0].ID)
 	} else {
-		_ = config.Save(a.userDataDir, a.settings)
+		a.persistSettings()
 	}
 }
 
@@ -1132,7 +1144,7 @@ func (a *App) activateRepo(repoID string) {
 	a.diffCalcSlow = false
 
 	a.settings.ActiveRepoID = repoID
-	_ = config.Save(a.userDataDir, a.settings)
+	a.persistSettings()
 	a.forceOnboardingRepoID = ""
 	a.repoActivating = false
 	a.setSnapshotsSlice(nil)
@@ -1327,6 +1339,7 @@ func (a *App) triggerManualRefresh() {
 	a.throttleLoadedID = ""
 	a.maintLoadedID = ""
 	a.settings.Repositories = config.DiscoverProfiles(a.settings.Repositories, a.settings.EffectiveConfigDir())
+	a.syncIPCSettings()
 	if a.manager != nil {
 		a.manager.SetRcloneBinary(a.detectedRclone)
 		a.manager.SyncProfiles(a.settings.Repositories)
@@ -1548,7 +1561,7 @@ func (a *App) View() {
 		a.lastSidebarWidth = w
 		if a.settings.SidebarCustomWidth != newCustom {
 			a.settings.SidebarCustomWidth = newCustom
-			_ = config.Save(a.userDataDir, a.settings)
+			a.persistSettings()
 		}
 	})
 
@@ -1646,7 +1659,7 @@ func (a *App) View() {
 func (a *App) toggleSidebarCollapsed() {
 	a.settings.SidebarCollapsed = !a.settings.SidebarCollapsed
 	a.sidebarCollapsedSig.Set(a.settings.SidebarCollapsed)
-	_ = config.Save(a.userDataDir, a.settings)
+	a.persistSettings()
 }
 
 func (a *App) switchNavTo(nav string) {
@@ -2184,7 +2197,7 @@ func (a *App) renderRouteBody() {
 						})
 						compactButton(locales.DontAskAgain()).OnClick(func() {
 							a.settings.DismissFDAPrompt = true
-							_ = config.Save(a.userDataDir, a.settings)
+							a.persistSettings()
 							a.fdaDismissedSig.Set(true)
 						})
 					})

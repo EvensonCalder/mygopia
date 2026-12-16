@@ -1,5 +1,5 @@
 // @scope.file service.core
-// @hash sha256:4d4e1a14018c941f
+// @hash sha256:d58bdf53eaae61a7
 // @implements spec.architecture sha256:4ebf85bc431921b3
 // @ref default config.store sha256:add1bd0d0a6c1212
 // @ref default index.diff sha256:bffd1e6ac38d6e3a
@@ -56,6 +56,8 @@ type Service struct {
 	cacheDir         string
 	logDir           string
 	settings         config.Settings
+	settingsModTime  time.Time
+	disableServers   bool
 	kopiaBin         string
 	rcloneBin        string
 	manager          *kopia.Manager
@@ -127,6 +129,8 @@ func New(opts Options) (*Service, error) {
 		cacheDir:         opts.CacheDir,
 		logDir:           opts.LogDir,
 		settings:         cfg,
+		settingsModTime:  fileModTime(filepath.Join(opts.UserDataDir, "settings.json")),
+		disableServers:   opts.DisableServers,
 		kopiaBin:         kopiaBin,
 		rcloneBin:        rcloneBin,
 		history:          kopia.NewTaskHistoryStore(histDir),
@@ -156,13 +160,68 @@ func New(opts Options) (*Service, error) {
 	return svc, nil
 }
 
+func fileModTime(path string) time.Time {
+	if path == "" {
+		return time.Time{}
+	}
+	if fi, err := os.Stat(path); err == nil {
+		return fi.ModTime()
+	}
+	return time.Time{}
+}
+
 // SyncSettings updates the in-memory settings snapshot (used when GUI modifies settings directly).
 func (s *Service) SyncSettings(cfg config.Settings) {
+	cfg.Repositories = slices.Clone(cfg.Repositories)
 	s.mu.Lock()
 	s.settings = cfg
+	s.settingsModTime = fileModTime(filepath.Join(s.userDataDir, "settings.json"))
 	s.kopiaBin, _ = config.ResolveKopiaBinary(cfg.KopiaBinary)
 	s.rcloneBin, _ = config.ResolveRcloneBinary(cfg.RcloneBinary)
 	s.mu.Unlock()
+}
+
+// syncFromDiskIfChanged reloads settings.json if modified externally (e.g., GUI or CLI added a repo while
+// a long-lived MCP session is running) and discovers newly created repository*.config profiles on disk.
+func (s *Service) syncFromDiskIfChanged() {
+	if s == nil {
+		return
+	}
+	settingsPath := filepath.Join(s.userDataDir, "settings.json")
+	diskMod := fileModTime(settingsPath)
+
+	s.mu.Lock()
+	changed := false
+	if !diskMod.IsZero() && !diskMod.Equal(s.settingsModTime) {
+		if loaded, err := config.Load(s.userDataDir); err == nil {
+			loaded.Repositories = slices.Clone(loaded.Repositories)
+			s.settings = loaded
+			s.settingsModTime = diskMod
+			s.kopiaBin, _ = config.ResolveKopiaBinary(loaded.KopiaBinary)
+			s.rcloneBin, _ = config.ResolveRcloneBinary(loaded.RcloneBinary)
+			changed = true
+		}
+	}
+
+	if !s.disableServers || strings.TrimSpace(s.settings.ConfigDir) != "" {
+		discovered := config.DiscoverProfiles(s.settings.Repositories, s.settings.EffectiveConfigDir())
+		if !slices.Equal(discovered, s.settings.Repositories) {
+			s.settings.Repositories = discovered
+			if s.settings.ActiveRepoID == "" && len(discovered) > 0 {
+				s.settings.ActiveRepoID = discovered[0].ID
+			}
+			changed = true
+		}
+	}
+	var syncRepos []config.RepoProfile
+	if changed && s.manager != nil {
+		syncRepos = slices.Clone(s.settings.Repositories)
+	}
+	s.mu.Unlock()
+
+	if len(syncRepos) > 0 {
+		s.manager.SyncProfiles(syncRepos)
+	}
 }
 
 // Close releases resources owned by this Service (no-op for GUI-borrowed Manager/Engine).
@@ -401,6 +460,7 @@ func (s *Service) Call(ctx context.Context, method string, rawParams json.RawMes
 }
 
 func (s *Service) resolveRepoProfile(repoID string) (config.RepoProfile, error) {
+	s.syncFromDiskIfChanged()
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	id := strings.TrimSpace(repoID)
@@ -479,6 +539,7 @@ func (s *Service) resolveSource(ctx context.Context, cli *kopia.Client, repoID, 
 
 // Status returns overall status for repoID (or the active repo).
 func (s *Service) Status(ctx context.Context, repoID string) (*StatusResult, error) {
+	s.syncFromDiskIfChanged()
 	s.mu.RLock()
 	res := &StatusResult{
 		Version:      s.version,
@@ -529,6 +590,7 @@ func (s *Service) Status(ctx context.Context, repoID string) (*StatusResult, err
 
 // ListRepos returns all configured repositories.
 func (s *Service) ListRepos(_ context.Context) ([]RepoSummary, error) {
+	s.syncFromDiskIfChanged()
 	s.mu.RLock()
 	repos := slices.Clone(s.settings.Repositories)
 	activeID := s.settings.ActiveRepoID
@@ -574,6 +636,9 @@ func (s *Service) SetActiveRepo(ctx context.Context, repoID string) (*ActionOK, 
 	if err := config.Save(s.userDataDir, cfgCopy); err != nil {
 		return nil, err
 	}
+	s.mu.Lock()
+	s.settingsModTime = fileModTime(filepath.Join(s.userDataDir, "settings.json"))
+	s.mu.Unlock()
 	if s.onRepoActivated != nil {
 		s.onRepoActivated(prof.ID)
 	} else if s.manager != nil {
@@ -702,6 +767,9 @@ func (s *Service) ConnectOrCreateRepo(ctx context.Context, req ConnectRepoReques
 
 	s.manager.RefreshRepo(ctx, prof.ID, true)
 	_ = config.Save(s.userDataDir, cfgCopy)
+	s.mu.Lock()
+	s.settingsModTime = fileModTime(filepath.Join(s.userDataDir, "settings.json"))
+	s.mu.Unlock()
 	if s.onSettingsChange != nil {
 		s.onSettingsChange(cfgCopy)
 	}
@@ -1568,6 +1636,7 @@ func (s *Service) RunMaintenance(ctx context.Context, req RunMaintenanceRequest)
 
 // GetSettings returns persisted application preferences and binary detection info.
 func (s *Service) GetSettings() *SettingsResult {
+	s.syncFromDiskIfChanged()
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return &SettingsResult{
@@ -1643,6 +1712,9 @@ func (s *Service) UpdateSettings(req SettingsUpdateRequest) (*SettingsResult, er
 	if err := config.Save(s.userDataDir, cfg); err != nil {
 		return nil, err
 	}
+	s.mu.Lock()
+	s.settingsModTime = fileModTime(filepath.Join(s.userDataDir, "settings.json"))
+	s.mu.Unlock()
 	if s.onSettingsChange != nil {
 		s.onSettingsChange(cfg)
 	}

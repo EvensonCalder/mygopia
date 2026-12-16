@@ -1,7 +1,7 @@
 // @scope.file mcp.server
 // @hash sha256:2166c25c64859fac
 // @implements spec.architecture sha256:4ebf85bc431921b3
-// @ref default service.core sha256:4d4e1a14018c941f
+// @ref default service.core sha256:d58bdf53eaae61a7
 // @ref default service.ipc sha256:ba8e0360a023371f
 // @ref default service.types sha256:0eb9d36f6e74d335
 // @ref default mcp.tools sha256:9ebebb628346a7f1
