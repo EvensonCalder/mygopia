@@ -1,5 +1,5 @@
 // @scope.file app.core
-// @hash sha256:18ce67fefb42ea26
+// @hash sha256:f26e92dc7a150bea
 // @implements spec.desktop_ui sha256:3041bbdcf0b5a494
 // @ref default github.com/egoist/mygo@1.0.0-beta.13
 // @ref default github.com/egoist/mygo/ui@1.0.0-beta.13
@@ -1887,7 +1887,7 @@ func (a *App) renderSidebarNavBody(collapsed bool) {
 			repoBtn.Children(renderRepoIconSlot)
 			attachRepoMenus(repoBtn)
 		} else {
-			ui.Row().Style(style.Height(36), style.NoShrink(true), style.Align(style.Center), style.Gap(4)).Children(func() {
+			ui.Row().Style(style.Height(36), style.NoShrink(true), style.Align(style.Center)).Children(func() {
 				repoBtn := ui.ButtonBase().Key("sidebar-repo-switcher").
 					Style(
 						style.Grow(1), style.MinWidth(0), style.Height(36), style.Padding(0), style.Radius(8), style.Align(style.Center),
@@ -1911,17 +1911,6 @@ func (a *App) renderSidebarNavBody(collapsed bool) {
 					ui.Box().Style(style.Width(8), style.NoShrink(true))
 				})
 				attachRepoMenus(repoBtn)
-
-				addRepoBtn := ui.Button("").
-					Label(locales.AddRepository()).
-					Style(style.Width(30), style.Height(30), style.NoShrink(true), style.Padding(0), style.Radius(7)).
-					Children(func() {
-						ui.Icon(iconPlus).Style(style.FontSize(13))
-					})
-				tooltipBelow(addRepoBtn, locales.AddRepository())
-				addRepoBtn.OnClick(func() {
-					a.openConnectWizard(true)
-				})
 			})
 		}
 

@@ -618,7 +618,10 @@ func TestWorkspaceNavigationAndKopiaLensSearch(t *testing.T) {
 		t.Fatalf("expected deleted file to remain visible when Deleted only is enabled")
 	}
 
-	// Open Connect / Create Repository modal from sidebar "Add Repository".
+	// Open Connect / Create Repository modal from the full-width sidebar repository menu.
+	if err := tt.Click("Repositories"); err != nil {
+		t.Fatalf("open Repositories menu: %v", err)
+	}
 	if err := tt.Click("Add Repository"); err != nil {
 		t.Fatalf("open Add Repository modal: %v", err)
 	}
@@ -725,7 +728,8 @@ func TestRenderEveryViewAndModal(t *testing.T) {
 
 	// Connect/Create Wizard Modal in Connect Existing mode (exact match for Screenshot 1), Rclone mode, & Create New + Advanced mode
 	aZh.desktopRunning = true
-	_ = ttZh.Click("添加仓库")
+	aZh.openConnectWizard(true)
+	ttZh.Frame()
 	saveTestPNG(t, "17_connect_modal_existing_zh_dark", ttZh)
 	aZh.connectModalOpenSig.Set(false)
 	ttZh.Frame()
@@ -888,8 +892,11 @@ func TestSidebarRailAdaptiveResizeAndModalSpacing(t *testing.T) {
 		t.Fatalf("expected activeNav=snapshots after clicking rail icon, got %q", a.activeNav)
 	}
 
-	// Expand sidebar again and open "添加仓库" modal to verify vertical spacing (Screenshot 1 fix).
+	// Expand sidebar again and open "添加仓库" via the full-width repository switcher dropdown.
 	tt.Key(ui.Cmd, ui.KeyB)
+	if err := tt.Click("备份仓库"); err != nil {
+		t.Fatalf("open 备份仓库 menu: %v", err)
+	}
 	if err := tt.Click("添加仓库"); err != nil {
 		t.Fatalf("click 添加仓库: %v", err)
 	}
